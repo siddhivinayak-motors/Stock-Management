@@ -51,7 +51,7 @@
   if(depts.length===1)return depts[0];
   var m=key.toUpperCase(),f=String(fileName||'').toUpperCase();
   if(/^(BE 6|XEV 9E|XEV 9S|XUV 3XO EV)$/.test(m)||/MEAL|ELECTRIC|EV PRICE/.test(f))return 'EV';
-  if(/ALFA|TREO|ZOR|E-ALFA/.test(m))return 'LLM';
+  if(/ALFA|TREO|ZOR|E-ALFA/.test(m))return 'LMM';
   if(/CAMPER|MAXX|SUPRO|VEERO|PICKUP/.test(m))return 'Commercial';
   return 'Personal';
  }
@@ -94,16 +94,74 @@
   }
   return {items:items,warning:items.length?'':'No price columns found',skippedColumns:skippedColumns};
  }
- async function parseFiles(files){
+ function parseCommercialSheet(rows,fileName,sheetName){
+  var headerIndex=-1,cols={};
+  function headerKey(v){return clean(v).toLowerCase().replace(/[^a-z0-9]/g,'')}
+  for(var r=0;r<rows.length;r++){
+   var row=rows[r]||[],found={};
+   for(var c=0;c<row.length;c++){
+    var h=headerKey(row[c]);
+    if(h==='model')found.model=c;
+    else if(h==='exsr'||h==='exshowroom'||h==='exs')found.ex=c;
+    else if(h==='rto')found.rto=c;
+    else if(h.indexOf('ins0')===0)found.ins0=c;
+    else if(h.indexOf('inswithdis')===0)found.insWithDis=c;
+    else if(h==='exew'||h.indexOf('executiveweight')===0)found.exe=c;
+    else if(h==='rsa')found.rsa=c;
+    else if(h==='bmc')found.bmc=c;
+    else if(h==='tcs')found.tcs=c;
+    else if(h==='asse'||h.indexOf('accessor')===0)found.accessories=c;
+    else if(h==='total')found.total=c;
+    else if(h.indexOf('consumerscheme')===0)found.consumerScheme=c;
+   }
+   if(found.model!=null&&found.ex!=null&&found.total!=null){headerIndex=r;cols=found;break;}
+  }
+  if(headerIndex<0)return {items:[],warning:'CV header row not found (MODEL / EX S-R / TOTAL required)'};
+  var labels={ex:'EX S-R',rto:'RTO',ins0:'INS 0% (ND+C+E)',insWithDis:'INS With Dis (ND+C+E)',exe:'EXE W',rsa:'RSA',bmc:'BMC',tcs:'TCS',accessories:'asse',total:'TOTAL',consumerScheme:'Consumer Scheme'};
+  var items=[],skipped=0,calculated=0;
+  function value(row,key){return cols[key]==null?null:num(row[cols[key]])}
+  for(var rr=headerIndex+1;rr<rows.length;rr++){
+   var row=rows[rr]||[],model=clean(row[cols.model]);
+   if(!model)continue;
+   var ex=value(row,'ex');
+   if(ex===null||ex<=0){skipped++;continue;}
+   var rto=value(row,'rto')||0,ins0=value(row,'ins0')||0,insWithDis=value(row,'insWithDis'),exe=value(row,'exe')||0,rsa=value(row,'rsa')||0,bmc=value(row,'bmc')||0,tcs=value(row,'tcs')||0,accessories=value(row,'accessories')||0,consumerScheme=value(row,'consumerScheme')||0,total=value(row,'total'),totalCalculatedFallback=false;
+   if(total===null){total=ex+rto+ins0+exe+rsa+bmc+tcs+accessories;calculated++;totalCalculatedFallback=true;}
+   var components=[];
+   ['ex','rto','ins0','insWithDis','exe','rsa','bmc','tcs','accessories','total','consumerScheme'].forEach(function(key){
+    var v=value(row,key);if(v!==null)components.push({label:labels[key],value:v});
+   });
+   items.push({department:'Commercial',vehicle:model,variant:'',colour:'',exShowroom:ex,rto:rto,other:exe+rsa+bmc+accessories,onRoadTotal:total,tcs:tcs,insurance:ins0,insuranceWithDiscount:insWithDis,consumerScheme:consumerScheme,components:components,sourceFile:fileName,sourceSheet:sheetName,sourceTitle:clean((rows[0]||[])[0]||''),commercialPriceList:true,totalCalculatedFallback:totalCalculatedFallback});
+  }
+  return {items:items,warning:items.length?'':'No valid Commercial model rows found',skippedRows:skipped,calculatedTotals:calculated};
+ }
+ async function parseFiles(files,department){
   if(!window.XLSX)throw new Error('Excel reader could not load. Reload the page with internet access and try again.');
   var all=[],warnings=[],sheets=0,fileObjects=[];
-  for(var i=0;i<files.length;i++){var file=files[i],fileDepartments=new Set(),buf=await file.arrayBuffer(),wb=XLSX.read(buf,{type:'array',cellDates:true});for(var s=0;s<wb.SheetNames.length;s++){var name=wb.SheetNames[s],matrix=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:true}),parsed=parseSheet(matrix,file.name,name,[]);sheets++;if(parsed.items.length){all=all.concat(parsed.items);parsed.items.forEach(function(x){fileDepartments.add(x.department)})}else warnings.push(file.name+' / '+name+': '+parsed.warning);if(parsed.skippedColumns)warnings.push(file.name+' / '+name+': '+parsed.skippedColumns+' numeric column(s) without a variant name were skipped')}file.priceListDepartments=Array.from(fileDepartments);fileObjects.push(file)}
-  var seen=new Set(),uniqueRows=[],duplicates=[];all.forEach(function(x){var k=norm(x.department)+'|'+norm(x.vehicle)+'|'+norm(variantKey(x.variant))+'|'+norm(x.colour);if(seen.has(k)){duplicates.push(x.vehicle+' / '+x.variant);return}seen.add(k);uniqueRows.push(x)});
-  return {rows:uniqueRows,files:files.map(function(f){return f.name}),fileObjects:fileObjects,sheets:sheets,warnings:warnings,duplicates:duplicates,duplicatesSkipped:duplicates.length};
+  for(var i=0;i<files.length;i++){
+   var file=files[i],buf=await file.arrayBuffer(),wb=XLSX.read(buf,{type:'array',cellDates:true}),fileRows=0;
+   if(department==='Commercial'&&!wb.SheetNames.some(function(n){return norm(n)==='cv'}))throw new Error('Commercial workbook must contain a worksheet named CV.');
+   for(var s=0;s<wb.SheetNames.length;s++){
+    var name=wb.SheetNames[s];if(department==='Commercial'&&norm(name)!=='cv')continue;
+    var matrix=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:true});
+    var parsed=department==='Commercial'?parseCommercialSheet(matrix,file.name,name):parseSheet(matrix,file.name,name,[]);
+    sheets++;
+    if(parsed.items.length){parsed.items.forEach(function(x){x.department=department;});all=all.concat(parsed.items);fileRows+=parsed.items.length;}
+    else warnings.push(file.name+' / '+name+': '+parsed.warning);
+    if(parsed.skippedColumns)warnings.push(file.name+' / '+name+': '+parsed.skippedColumns+' numeric column(s) without a variant name were skipped');
+    if(parsed.skippedRows)warnings.push(file.name+' / '+name+': '+parsed.skippedRows+' row(s) skipped because the model or ex-showroom price was missing');
+    if(parsed.calculatedTotals)warnings.push(file.name+' / '+name+': '+parsed.calculatedTotals+' total(s) calculated because the workbook had no cached formula result');
+   }
+   if(!fileRows)throw new Error('No valid '+department+' price rows were found in '+file.name+'. Check the selected department file.');
+   file.priceListDepartments=[department];fileObjects.push(file);
+  }
+  var seen=new Set(),uniqueRows=[],duplicates=[];
+  all.forEach(function(x){var k=norm(x.department)+'|'+norm(x.vehicle)+'|'+norm(variantKey(x.variant))+'|'+norm(x.colour);if(seen.has(k)){duplicates.push(x.vehicle+' / '+x.variant);return;}seen.add(k);uniqueRows.push(x);});
+  return {rows:uniqueRows,files:files.map(function(f){return f.name;}),fileObjects:fileObjects,sheets:sheets,warnings:warnings,duplicates:duplicates,duplicatesSkipped:duplicates.length,department:department};
  }
  function allowedDepartments(){
-  var api=window.SVMBackend,profile=api&&api.profile,all=['Personal','EV','Commercial','LLM'];
-  if(profile&&profile.is_super_admin)return all;
+  var api=window.SVMBackend,profile=api&&api.profile,all=['Personal','EV','Commercial','LMM'],role=String(profile&&profile.designation||'').trim().toLowerCase();
+  if(profile&&(profile.is_super_admin||['super admin','admin','general manager'].indexOf(role)>=0))return all;
   var assigned=profile&&Array.isArray(profile.department_access)&&profile.department_access.length?profile.department_access:[profile&&profile.department].filter(Boolean);
   return all.filter(function(d){return assigned.some(function(x){return String(x).trim().toLowerCase()===d.toLowerCase()})});
  }
@@ -116,7 +174,7 @@
  }
  function populateFilters(){
   var departments=allowedDepartments(),dept=$('plDepartmentFilter')?.value||'',rows=departmentRows(),model=$('plStockVehicle')?.value||'',models=unique(rows.map(function(r){return clean(r.vehicle)}));
-  fillSelect($('plDepartmentFilter'),departments,'All permitted departments',function(v){return ({Personal:'Personal Vehicle',EV:'Electric Vehicle',Commercial:'Commercial Vehicle',LLM:'LLM Vehicles'})[v]||v});
+  fillSelect($('plDepartmentFilter'),departments,'All permitted departments',function(v){return ({Personal:'Personal Vehicle',EV:'Electric Vehicle',Commercial:'Commercial Vehicle',LMM:'LLM Vehicles'})[v]||v});
   if(dept&&departments.indexOf(dept)>=0)$('plDepartmentFilter').value=dept;
   rows=departmentRows();models=unique(rows.map(function(r){return clean(r.vehicle)}));
   fillSelect($('plStockVehicle'),models,'All vehicles');if(model&&models.indexOf(model)>=0)$('plStockVehicle').value=model;
@@ -169,25 +227,64 @@
   await api.loadPriceLists();render();status('Price list is up to date.');
  }
  function showPreview(rows){var body=$('plPreviewRows');body.innerHTML=rows.slice(0,60).map(function(x){return '<tr><td>'+esc(x.sourceFile+' / '+x.sourceSheet)+'</td><td>'+esc(x.vehicle)+'</td><td>'+esc(x.variant)+'</td><td>'+esc(x.department)+'</td><td>'+money(x.exShowroom)+'</td><td>'+money(x.onRoadTotal)+'</td></tr>'}).join('')+(rows.length>60?'<tr><td colspan="6" class="muted">Showing first 60 of '+rows.length+' variants. All detected variants will be saved.</td></tr>':'')}
- async function preview(){
-  var files=Array.from($('plFiles')?.files||[]);if(!files.length){status('Select one or more Excel price list files.',true);return}
-  if(files.some(function(f){return !/\.(xlsx|xls)$/i.test(f.name)})){status('Only Excel .xlsx or .xls workbooks are supported.',true);return}
-  var btn=$('plUploadButton');if(btn){btn.disabled=true;btn.textContent='Reading Excel…'}
-  try{pending=await parseFiles(files);if(!pending.rows.length)throw new Error('No price rows were detected. Check the workbook layout.');var groups={};pending.rows.forEach(function(x){(groups[x.department]||(groups[x.department]=[])).push(x)});$('plUploadPreview').style.display='';$('plPreviewSummary').textContent=pending.rows.length+' variants detected across '+pending.files.length+' file(s) and '+pending.sheets+' worksheet(s). Automatic department mapping: '+Object.keys(groups).map(function(k){return k+' ('+groups[k].length+')'}).join(' · ')+'.';$('plPreviewWarnings').textContent=(pending.warnings.length?pending.warnings.length+' sheet(s) had no price rows. ':'')+(pending.duplicates.length?pending.duplicates.length+' repeated model/variant row(s) inside selected files will be skipped. ':'')+'Preview only — database has not been changed.';showPreview(pending.rows);status('Upload preview ready. Review the detected models and variants below.')}
-  catch(e){pending=null;$('plUploadPreview').style.display='none';status(e.message||String(e),true)}
-  finally{if(btn){btn.disabled=false;btn.textContent='＋  Upload Price List'}}
+ async function previewDepartment(department,input){
+  var file=input&&input.files&&input.files[0];
+  if(!file){status('Select an Excel file for '+department+'.',true);return;}
+  if(!/\\.(xlsx|xls)$/i.test(file.name)){status('Only Excel .xlsx or .xls workbooks are supported.',true);input.value='';return;}
+  var api=window.SVMBackend,btn=$('plUploadButton');
+  if(!api||!api.has('price_list_management','create')){status('You do not have permission to upload price lists.',true);input.value='';return;}
+  if(allowedDepartments().indexOf(department)<0){status('You do not have access to the '+department+' department.',true);input.value='';return;}
+  if(btn){btn.disabled=true;btn.textContent='Reading Excel…';}
+  try{
+   pending=await parseFiles([file],department);
+   if(!pending.rows.length)throw new Error('No price rows were detected. Check the workbook layout.');
+   $('plUploadPreview').style.display='';
+   $('plPreviewSummary').textContent=pending.rows.length+' '+department+' price row(s) detected from '+file.name+'.';
+   $('plPreviewWarnings').textContent=(pending.warnings.length?pending.warnings.join(' · ')+' ':'')+(pending.duplicates.length?pending.duplicates.length+' repeated model row(s) will be skipped. ':'')+'Department is fixed to '+department+'. Preview only — database has not been changed.';
+   showPreview(pending.rows);
+   if($('plDepartmentUploadPanel'))$('plDepartmentUploadPanel').style.display='none';
+   status(department+' upload preview ready. Review the rows before publishing.');
+  }catch(e){pending=null;$('plUploadPreview').style.display='none';if(input)input.value='';status(e.message||String(e),true);}
+  finally{if(btn){btn.disabled=false;btn.textContent='＋  Upload Price List';}}
  }
  async function publish(){
   if(!pending){status('Preview Excel files before saving.',true);return}var api=window.SVMBackend,btn=$('plPublishButton');
   if(!api||!api.publishPriceList){status('Secure backend is not ready. Refresh and try again.',true);return}
   if(!api.has('price_list_management','create')){status('You do not have permission to upload price lists.',true);return}
   var groups={};pending.rows.forEach(function(x){(groups[x.department]||(groups[x.department]=[])).push(x)});if(btn){btn.disabled=true;btn.textContent='Saving…'}
-  try{var report=await api.publishPriceList(groups,pending.files.join('; '),pending.fileObjects,pending.duplicatesSkipped||0);pending=null;$('plUploadPreview').style.display='none';$('plFiles').value='';await refresh();var summary='Added '+report.added+' · Updated '+report.updated+' · Skipped '+report.skipped+' duplicate(s)';if($('plUploadReport')){$('plUploadReport').style.display='block';$('plUploadReport').textContent=summary+' · Current published total '+report.total+' variants.';}status(report.added+report.updated?'Price list updated. '+summary+'.':'No new entries found. '+summary+'.');}
-  catch(e){status(e.message||String(e),true)}finally{if(btn){btn.disabled=false;btn.textContent='Save Price Lists'}}
+  try{var uploadedDepartment=pending.department;var report=await api.publishPriceList(groups,pending.files.join('; '),pending.fileObjects,pending.duplicatesSkipped||0);pending=null;$('plUploadPreview').style.display='none';var usedInput=$('plDeptFile'+uploadedDepartment);if(usedInput)usedInput.value='';await refresh();var summary='Added '+report.added+' · Updated '+report.updated+' · Skipped '+report.skipped+' duplicate(s)';if($('plUploadReport')){$('plUploadReport').style.display='block';$('plUploadReport').textContent=summary+' · Current published total '+report.total+' variants.';}status(report.added+report.updated?'Price list updated. '+summary+'.':'No new entries found. '+summary+'.');}
+  catch(e){status(e.message||String(e),true)}finally{if(btn){btn.disabled=false;btn.textContent='＋  Upload Price List'}}
  }
- function cancelPreview(){pending=null;if($('plUploadPreview'))$('plUploadPreview').style.display='none';if($('plFiles'))$('plFiles').value='';status('Upload preview cancelled.')}
- function setup(){if(booted)return;booted=true;$('plFiles')?.addEventListener('change',preview);if($('plUploadButton')&&window.SVMBackend&&!window.SVMBackend.has('price_list_management','create'))$('plUploadButton').style.display='none';render();if(window.SVMBackend)refresh().catch(function(e){status(e.message,true)})}
- window.plStockFilterChanged=stockFilterChanged;window.plResetFilters=resetFilters;window.plRender=render;window.plRefresh=refresh;window.plPreview=preview;window.plPublish=publish;window.plCancelPreview=cancelPreview;
+ function mountDepartmentUploadControls(){
+  var page=$('view-price-list'),head=page&&page.querySelector('.page-head'),button=$('plUploadButton');
+  if(!page||!head||!button||$('plDepartmentUploadPanel'))return;
+  var departmentHeader=page.querySelector('.pl-preview-table thead th:nth-child(4)');if(departmentHeader)departmentHeader.textContent='Department';
+  button.textContent='＋  Upload Price List';
+  button.onclick=function(){var panel=$('plDepartmentUploadPanel');if(panel)panel.style.display=panel.style.display==='none'?'':'none';};
+  var panel=document.createElement('div');panel.id='plDepartmentUploadPanel';panel.className='card';
+  panel.style.cssText='display:none;margin:0 0 16px;padding:16px 18px;';
+  panel.innerHTML='<div style="font-weight:750;margin-bottom:4px">Upload by Department</div><div class="card-desc" style="margin-bottom:14px">Choose the matching department. Each file will be validated and saved only to that department.</div><div id="plDepartmentUploadGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">'+
+   ['Personal','EV','Commercial','LMM'].map(function(dept){var label=({Personal:'Personal Vehicle',EV:'Electric Vehicle',Commercial:'Commercial Vehicle',LLM:'LLM Vehicles'})[dept];return '<div class="pl-dept-upload-card" style="border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:8px"><div><div style="font-weight:700;font-size:13px">'+label+'</div><div style="font-size:11px;color:var(--muted);margin-top:3px">Excel .xlsx / .xls</div></div><button class="btn primary" type="button" data-pl-upload-dept="'+dept+'">Choose File</button><input id="plDeptFile'+dept+'" type="file" accept=".xlsx,.xls" hidden></div>';}).join('')+
+   '</div>';
+  head.insertAdjacentElement('afterend',panel);
+  panel.querySelectorAll('[data-pl-upload-dept]').forEach(function(btn){btn.addEventListener('click',function(){var dept=btn.getAttribute('data-pl-upload-dept');$('plDeptFile'+dept).click();});});
+  ['Personal','EV','Commercial','LMM'].forEach(function(dept){$('plDeptFile'+dept).addEventListener('change',function(){previewDepartment(dept,this);});});
+  var api=window.SVMBackend,canCreate=api&&api.has('price_list_management','create'),allowed=allowedDepartments();
+  panel.querySelectorAll('[data-pl-upload-dept]').forEach(function(btn){var dept=btn.getAttribute('data-pl-upload-dept');if(!canCreate||allowed.indexOf(dept)<0)btn.closest('.pl-dept-upload-card').style.display='none';});
+  if(!canCreate)button.style.display='none';
+ }
+ function cancelPreview(){
+  pending=null;
+  if($('plUploadPreview'))$('plUploadPreview').style.display='none';
+  ['Personal','EV','Commercial','LMM'].forEach(function(dept){var input=$('plDeptFile'+dept);if(input)input.value='';});
+  status('Upload preview cancelled.');
+ }
+ function setup(){
+  if(booted)return;booted=true;mountDepartmentUploadControls();
+  if($('plUploadButton')&&window.SVMBackend&&!window.SVMBackend.has('price_list_management','create'))$('plUploadButton').style.display='none';
+  render();if(window.SVMBackend)refresh().catch(function(e){status(e.message,true)});
+ }
+ window.plStockFilterChanged=stockFilterChanged;window.plResetFilters=resetFilters;window.plRender=render;window.plRefresh=refresh;window.plPreview=function(){var panel=$('plDepartmentUploadPanel');if(panel)panel.style.display='';};window.plPublish=publish;window.plCancelPreview=cancelPreview;
  window.addEventListener('svm:ready',setup);
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){if(window.SVMBackend)setup()},{once:true});else if(window.SVMBackend)setup();
 })();
