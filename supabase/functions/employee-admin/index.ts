@@ -300,6 +300,14 @@ Deno.serve(async (req: Request) => {
     const validDepartments=new Set(["Personal","EV","Commercial","LMM"]);
     if(requestedDepartments.some((d:string)=>!validDepartments.has(d)))return json({error:"Invalid department selection"},400);
     if(!isOrgAdmin&&requestedDepartments.some((d:string)=>!canManageDepartment(d)))return json({error:"You cannot assign departments outside your own access."},403);
+    // Preserve departments outside the caller's authority. A Manager may edit only
+    // the departments they control; saving a form must never revoke another department.
+    const existingDepartments=Array.isArray(target.department_access)&&target.department_access.length
+      ?target.department_access.map((d:string)=>String(d))
+      :[String(target.department||"")].filter(Boolean);
+    const protectedDepartments=isOrgAdmin?[]:existingDepartments.filter((d:string)=>!canManageDepartment(d));
+    const finalDepartments=[...new Set([...requestedDepartments,...protectedDepartments])];
+    if(!finalDepartments.length)return json({error:"At least one department must remain assigned."},400);
     if(callerRole==="Manager"&&requestedDepartments.some((d:string)=>!canManageDepartment(d)))return json({error:"A Manager can assign only departments in their own Department Access."},403);
     const requestedShortcuts=Array.isArray(body.dashboard_shortcuts)?[...new Set(body.dashboard_shortcuts.map(String))]:[];
     const allowedShortcuts=new Set(["quick-access"]);
@@ -311,7 +319,7 @@ Deno.serve(async (req: Request) => {
     const requestedModules = Array.isArray(body.modules) ? [...new Set(body.modules.map(String))] : [];
     const employeeManagementRoles = new Set(["Admin","General Manager","Manager","HR"]);
     if (requestedModules.includes("employee_management") && !employeeManagementRoles.has(String(target.designation||""))) return json({error:"Employee Management is not available to this designation."},403);
-    const selected = [...new Set([...requestedModules,...(employeeManagementRoles.has(String(target.designation||""))?["employee_management"]:[]),...(requestedDepartments.length?["stock_register","stock_hold_management","quotation_management","otf_management"]:[]),...(requestedDepartments.length&&canGrantModule("dashboard")?["dashboard"]:[])])];
+    const selected = [...new Set([...requestedModules,...(employeeManagementRoles.has(String(target.designation||""))?["employee_management"]:[]),...(finalDepartments.length?["stock_register","stock_hold_management","quotation_management","otf_management"]:[]),...(requestedDepartments.length&&canGrantModule("dashboard")?["dashboard"]:[])])];
     if(selected.some(m=>!ALL_MODULES.includes(m))) return json({error:"Invalid module selected"},400);
     const isPratikBackupException=userId==="64a4977d-32ba-444f-a36f-22bdcfd41f4c" && requestedModules.includes("backup_restore");
     const forbidden=selected.filter((m:string)=>m!=="backup_restore"&&!canGrantModule(m));
@@ -331,15 +339,15 @@ Deno.serve(async (req: Request) => {
       const {error:saveError}=await adminClient.from("employee_permissions").upsert(rows,{onConflict:"user_id,module"});
       if(saveError) return json({error:saveError.message},500);
     }
-    if (!isRoot) await adminClient.from("audit_logs").insert({actor_id:callerId,actor_email:authData.user.email,module:"employee_management",action:"edit",action_label:"Updated employee menu permissions",record_type:"profile",record_id:userId,details:{modules:selected,departments:requestedDepartments,dashboard_shortcuts:requestedShortcuts}});
+    if (!isRoot) await adminClient.from("audit_logs").insert({actor_id:callerId,actor_email:authData.user.email,module:"employee_management",action:"edit",action_label:"Updated employee menu permissions",record_type:"profile",record_id:userId,details:{modules:selected,departments:finalDepartments,dashboard_shortcuts:requestedShortcuts}});
     // Publish the profile update last: subscribed employee clients reload only after every permission row is saved.
     const {error:profileUpdateError}=await adminClient.from("profiles").update({
-      department:requestedDepartments[0]||null,
-      department_access:requestedDepartments,
+      department:finalDepartments[0]||null,
+      department_access:finalDepartments,
       dashboard_shortcuts:requestedShortcuts
     }).eq("user_id",userId);
     if(profileUpdateError)return json({error:profileUpdateError.message},500);
-    return json({success:true,modules:selected,departments:requestedDepartments,dashboard_shortcuts:requestedShortcuts,message:"Employee access saved"});
+    return json({success:true,modules:selected,departments:finalDepartments,dashboard_shortcuts:requestedShortcuts,message:"Employee access saved"});
   }
 
   if (action === "delete_employee") {
