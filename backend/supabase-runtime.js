@@ -2513,49 +2513,20 @@
     const box=$('otfVehicleVerified');if(box){box.hidden=false;box.textContent='EXTERNAL VEHICLE · '+chassis+' · '+otfSelectedQuote.model+' / '+(otfSelectedQuote.variant||'')+' · Not present in Stock Register.';}
     if($('otfPrintPreview'))$('otfPrintPreview').disabled=false;otfSetStatus('External vehicle selected. It will not be marked as stock verified.');
   }
+
   function selectOtfQuote(index){
     const source=otfMatches[index];if(!source)return;
-    const q=otfQuotationAmounts(source);
-    q.amount_words=q.amountWords;
-    otfSelectedQuote=q;otfVerifiedVehicle=null;
-    if($('otfSelectedQuote')){$('otfSelectedQuote').hidden=false;$('otfSelectedQuote').textContent='Selected quotation: '+q.quote_number+' · '+q.customer_name+' · '+q.model+' / '+(q.variant||'')+' · Grand Total '+otfMoney(q.total)+'. Select a matching chassis suggestion or enter one manually.';}
+    const q=otfQuotationAmounts(source);q.amount_words=q.amountWords;
+    otfSelectedQuote=q;otfVerifiedVehicle=null;otfImportedVehicleId=null;
+    if($('otfSelectedQuote')){$('otfSelectedQuote').hidden=false;$('otfSelectedQuote').textContent='Selected quotation: '+q.quote_number+' · '+q.customer_name+' · '+q.model+' / '+(q.variant||'')+' · Grand Total '+otfMoney(q.total)+'. Select a matching Stock Register vehicle or add an outside dealership vehicle.';}
     const set=(id,value)=>{if($(id))$(id).value=value??'';};
     set('otfCustomerName',q.customer_name);set('otfCustomerPhone',q.phone);set('otfCustomerGstin',q.customer_gstin||'');
     set('otfEmail',q.email||'');set('otfAddress',q.address||'');set('otfCity','');set('otfDistrict','');set('otfHpa',q.hypo||'');
     if($('otfChassisInput'))$('otfChassisInput').value='';
     if($('otfVehicleVerified')){$('otfVehicleVerified').hidden=true;$('otfVehicleVerified').textContent='';}
     if($('otfPrintPreview'))$('otfPrintPreview').disabled=true;
-    otfSetStatus('Quotation selected. Matching chassis suggestions are loading.');
+    otfSetStatus('Quotation selected. Matching stock vehicles are loading.');
     loadOtfChassisSuggestions().catch(e=>{const box=otfEnsureSuggestionUi();if(box){box.hidden=false;box.textContent='Could not load chassis suggestions: '+e.message;}});
-  }
-  async function verifyOtfChassis(){
-    if(!otfSelectedQuote)throw new Error('Select a quotation first.');
-    const chassis=otfValue('otfChassisInput').toUpperCase().replace(/\\s+/g,'');
-    if(chassis.length<5)throw new Error('Enter the complete chassis number.');
-    // Search the employee's accessible departments so a chassis from EV/Commercial/LMM
-    // cannot be accidentally booked under the currently open department.
-    const accessible=allowedDepartmentList();
-    const matches=otfImportedVehicleId
-      ? await call(db().from('vehicles').select('id,department,chassis_number,engine_number,model,variant,seating,colour,status,stage,manufacturing_year,mfg_year_label,oem_invoice_date,place').in('department',accessible).eq('id',otfImportedVehicleId).limit(1))
-      : await call(db().from('vehicles').select('id,department,chassis_number,engine_number,model,variant,colour,status,stage,manufacturing_year').in('department',accessible).eq('chassis_number',chassis).limit(5));
-    const row=matches[0]||null;
-    if(row&&otfNorm(row.chassis_number)!==otfNorm(chassis))throw new Error('The selected stock vehicle chassis number changed. Import it again from Stock Register.');
-    if(row&&row.department!==otfDepartment){
-      otfVerifiedVehicle=null;if($('otfPrintPreview'))$('otfPrintPreview').disabled=true;
-      throw new Error('Department mismatch: this chassis belongs to '+row.department+', but you opened '+otfDepartment+' OTF. Open '+row.department+' OTF Order Book and select the matching quotation.');
-    }
-    if(!row){otfVerifiedVehicle=null;if($('otfPrintPreview'))$('otfPrintPreview').disabled=true;otfShowExternalChoice('Chassis not found in your accessible department stock. If it is genuinely an external vehicle, use the external option.');return;}
-    const active=await call(db().from('otf_order_books').select('id,order_number,chassis_number,status').in('status',['BOOKED','IN PROCESS','DELIVERED']).limit(5000));
-    const activeBooking=active.find(x=>otfNorm(x.chassis_number)===otfNorm(chassis)&&x.id!==otfEditingId)||null;
-    const compatibility=otfVehicleCompatibility(row,otfSelectedQuote);
-    if(!compatibility.ok)throw new Error('Vehicle mismatch: stock vehicle '+[row.model,row.variant,row.seating].filter(Boolean).join(' / ')+' does not safely match quotation '+[otfSelectedQuote.model,otfSelectedQuote.variant,otfSelectedQuote.seating].filter(Boolean).join(' / ')+'. Check model family, seating and B/R/C code. Chassis verification remains exact.');
-    otfVerifiedVehicle={...row,activeOtfBooking:activeBooking};
-    if($('otfVehicleVerified')){
-      $('otfVehicleVerified').hidden=false;
-      $('otfVehicleVerified').innerHTML='<b style="display:block;margin-bottom:8px">VERIFIED FROM LIVE STOCK REGISTER</b><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:7px 14px"><span><b>Model:</b> '+esc(row.model||'Not recorded')+'</span><span><b>Variant:</b> '+esc(row.variant||'Not recorded')+'</span><span><b>Seating:</b> '+esc(row.seating||'Not recorded')+'</span><span><b>Colour:</b> '+esc(row.colour||'Not recorded')+'</span><span><b>Manufacturing Year:</b> '+esc(row.mfg_year_label||row.manufacturing_year||'Not recorded')+'</span><span><b>Stock Location:</b> '+esc(row.place||'Not recorded')+'</span><span><b>Chassis Number:</b> '+esc(row.chassis_number||'Not recorded')+'</span><span><b>Engine Number:</b> '+esc(row.engine_number||'Not recorded')+'</span><span><b>Stock Status:</b> '+esc(row.status||'Not recorded')+'</span><span><b>Stock Stage:</b> '+esc(row.stage||'Not recorded')+'</span></div>'+(activeBooking?'<div style="margin-top:8px;color:#b4232c;font-weight:700">ALREADY OTF: '+esc(activeBooking.order_number)+' ('+esc(activeBooking.status)+'). Duplicate active booking will be blocked.</div>':'');
-    }
-    if($('otfPrintPreview'))$('otfPrintPreview').disabled=false;
-    otfSetStatus(activeBooking?'Chassis details loaded. Existing OTF found; duplicate active booking will be prevented.':'Chassis verified against the live Stock Register.');
   }
   function otfCollectRows(selector,fields){
     return [...document.querySelectorAll(selector)].map(row=>Object.fromEntries(fields.map(([key,sel])=>[key,row.querySelector(sel)?.value?.trim()||''])))
@@ -2586,9 +2557,9 @@
     row.querySelector('[data-remove-row]').onclick=()=>row.remove();wrap.appendChild(row);
   }
   function buildOtfPayload(){
-    if(!otfSelectedQuote)throw new Error('Select a quotation by mobile number.');
-    if(!otfVerifiedVehicle)throw new Error('Verify the chassis number against Stock Register.');
-    if(otfVerifiedVehicle.activeOtfBooking&&otfVerifiedVehicle.activeOtfBooking.id!==otfEditingId)throw new Error('This chassis already has active OTF '+otfVerifiedVehicle.activeOtfBooking.order_number+' ('+otfVerifiedVehicle.activeOtfBooking.status+'). Vehicle details are loaded, but a duplicate active OTF cannot be saved.');
+    if(!otfSelectedQuote)throw new Error('Select a quotation first.');
+    if(!otfVerifiedVehicle)throw new Error('Select a vehicle from Stock Register or choose Add New Vehicle — Outside Dealership.');
+    if(otfVerifiedVehicle.chassis_number&&otfVerifiedVehicle.activeOtfBooking&&otfVerifiedVehicle.activeOtfBooking.id!==otfEditingId)throw new Error('This chassis already has active OTF '+otfVerifiedVehicle.activeOtfBooking.order_number+' ('+otfVerifiedVehicle.activeOtfBooking.status+'). A duplicate active booking cannot be saved.');
     const address=otfValue('otfAddress');
     if(!address)throw new Error('Enter the complete customer address.');
     const aadhaar=otfDigits(otfValue('otfAadhaar')),pan=otfValue('otfPan').toUpperCase();
@@ -2607,149 +2578,15 @@
       hpa:otfValue('otfHpa'),dob:otfValue('otfDob')||null,marriage_anniversary:otfValue('otfAnniversary')||null,
       email:otfValue('otfEmail')||null,nominee:otfValue('otfNominee')||null,
       nominee_relationship:otfValue('otfNomineeRelation')||null,nominee_age:otfValue('otfNomineeAge')?Number(otfValue('otfNomineeAge')):null,
-      chassis_number:v.chassis_number,engine_number:v.engine_number,model:v.model,variant:v.variant,colour:v.colour,
+      chassis_number:v.chassis_number||null,engine_number:v.engine_number||null,model:v.model||q.model,variant:v.variant||q.variant,colour:v.colour||q.colour||null,
       sales_person:q.sales_person||currentProfile?.full_name||'',
       quotation_snapshot:(()=>{const quotationItems=(q.quotation_items||[]).sort((a,b)=>Number(a.line_no||0)-Number(b.line_no||0));const findOffer=label=>Number(quotationItems.find(x=>String(x.particulars||'').toUpperCase().includes(label))?.amount||0);const retailOffer=findOffer('RETAIL OFFER'),exchangeOffer=findOffer('EXCHANGE OFFER');const amounts=otfQuotationAmounts({...q,quotation_items:quotationItems});return {quote_number:q.quote_number,quote_date:q.quote_date,status:'Approved',branch_address:q.branch_address||'',subtotal:amounts.subtotal,discount:amounts.discount,total:amounts.total,retail_offer:retailOffer,exchange_offer:exchangeOffer,amount_words:amounts.amountWords,items:quotationItems.map(x=>({particulars:x.particulars,amount:Number(x.amount||0),is_discount:!!x.is_discount}))};})(),
-      vehicle_snapshot:{status:v.status,stage:v.stage,seating:v.seating||'',manufacturing_year:v.manufacturing_year,mfg_year_label:v.mfg_year_label||'',oem_invoice_date:v.oem_invoice_date||null,place:v.place||'',external:!!v.external},
+      vehicle_snapshot:{status:v.status,stage:v.stage,seating:v.seating||'',manufacturing_year:v.manufacturing_year,mfg_year_label:v.mfg_year_label||'',oem_invoice_date:v.oem_invoice_date||null,place:v.place||'',external:!!v.external,source:v.external?'OUTSIDE DEALERSHIP':null},
       exchange_details:{model:otfValue('otfExchangeModel'),registration:otfValue('otfExchangeReg'),manufacturing_year:otfValue('otfExchangeYear'),old_value:otfNumber('otfExchangeValue'),extra_support:otfNumber('otfExchangeSupport'),total_value:otfNumber('otfExchangeTotal')},
       accessories_details:otfCollectRows('.otf-accessory-row',[['item','[data-acc="item"]'],['part_number','[data-acc="part"]'],['amount','[data-acc="amount"]']]),
       payment_details:otfCollectRows('.otf-payment-row',[['type','[data-pay="type"]'],['date','[data-pay="date"]'],['amount','[data-pay="amount"]'],['mode','[data-pay="mode"]']]),
-      terms:['All payments in favour of SIDDHIVINAYAK MOTORS PVT. LTD.','Kindly insist for receipt of all payments made.','Subject to availability of stock & colour.','Price prevailing at the time of delivery shall be applicable.','Prices are subject to change without any notice.','Subject to Bhavnagar Jurisdiction.'],
-      created_by:currentUser.id,updated_by:currentUser.id
+      terms:['Vehicle delivery is subject to availability and completion of all required formalities.','Any change in vehicle price, taxes, insurance, RTO or accessories at delivery will be payable by the customer.']
     };
-  }
-  function otfPrintDocument(order,popup){
-    const w=popup||window.open('','_blank','width=1000,height=760');
-    if(!w){notify('Allow pop-ups to print the OTF Order Book.');return;}
-    const q=order.quotation_snapshot||{},items=q.items||[],v=order.vehicle_snapshot||{},payments=order.payment_details||[],accessories=order.accessories_details||[],exchange=order.exchange_details||{};
-    const qFinalTotal=otfQuotationAmounts({...q,items}).total;
-    const escHtml=x=>esc(x==null?'':String(x));
-    const isOffer=x=>!!x.is_discount||/retail offer|exchange offer/i.test(String(x.particulars||''));
-    const regularItems=items.filter(x=>!isOffer(x));
-    const offerAmount=(kind)=>{const saved=kind==='retail'?q.retail_offer:q.exchange_offer;if(saved!==null&&saved!==undefined&&saved!=='')return Math.max(0,Number(saved)||0);const pattern=kind==='retail'?/retail\s+offer/i:/exchange\s+offer/i;return Math.max(0,Number(items.find(x=>pattern.test(String(x.particulars||'')))?.amount||0));};
-    const retailOffer=offerAmount('retail'),exchangeOffer=offerAmount('exchange');
-    const rows=regularItems.map(x=>'<tr><td>'+escHtml(x.particulars)+'</td><td class="num">'+otfMoney(x.amount)+'</td></tr>').join('');
-    const paymentTotal=otfPaymentTotal(payments);
-    const payRows=Array.from({length:11},(_,i)=>{const x=payments[i];return x?'<tr><td>'+(i+1)+'</td><td>'+escHtml(x.type)+'</td><td>'+escHtml(x.date)+'</td><td class="num">'+otfMoney(x.amount)+'</td><td>'+escHtml(x.mode)+'</td></tr>':'<tr class="payment-entry-blank"><td>'+(i+1)+'</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td><td>&nbsp;</td></tr>';}).join('')+'<tr class="payment-total-row"><td colspan="3" style="text-align:right;font-weight:bold">TOTAL PAYMENT RECEIVED</td><td class="num" style="font-weight:bold">'+(payments.length?otfMoney(paymentTotal):'&nbsp;')+'</td><td></td></tr>';
-    const accRows=accessories.map((x,i)=>'<tr><td>'+(i+1)+'</td><td>'+escHtml(x.item)+'</td><td>'+escHtml(x.part_number)+'</td><td class="num">'+otfMoney(x.amount)+'</td></tr>').join('')||'<tr><td colspan="4">—</td></tr>';
-    w.document.open();w.document.write(`<!doctype html><html><head><meta charset="utf-8"><title>${escHtml(order.order_number)}</title><style>
-@page{size:210mm 330mm;margin:7mm}
-*{box-sizing:border-box}
-html,body{width:auto;margin:0;padding:0}
-body{font:11px Arial,sans-serif;line-height:1.3;color:#18212b}
-h1{font-size:18px;margin:0;text-align:center}
-h2{font-size:12.5px;margin:10px 0 5px;border-bottom:1px solid #333;padding-bottom:3px;break-after:avoid;page-break-after:avoid}
-header{border-bottom:1.5px solid #222;padding-bottom:6px;margin-bottom:7px}
-.otf-brand-row{display:grid;grid-template-columns:30mm minmax(0,1fr) 30mm;grid-template-areas:"left dealer right" "title title title";align-items:center;gap:1.5mm 3mm;width:100%;margin:0;padding:2mm 3mm;border:1px solid #333}
-.otf-brand-left{grid-area:left;display:flex;align-items:center;justify-content:center;min-width:0;position:relative;z-index:2}
-.otf-brand-left img{display:block;width:27mm;max-height:15mm;object-fit:contain}
-.otf-brand-right{grid-area:right;display:flex;align-items:center;justify-content:center;min-width:0;position:relative;z-index:2}
-.otf-brand-right img{display:block;width:auto;height:19mm;max-width:27mm;object-fit:contain}
-.otf-brand-dealer{grid-area:auto;grid-column:1/-1;grid-row:1;text-align:center;font-size:13px;font-weight:850;line-height:1.18;min-width:0;padding:0 33mm;position:relative;z-index:1;align-self:center}
-.otf-brand-dealer small{display:block;font-size:8.5px;font-weight:500;margin-top:2px;line-height:1.25}
-.otf-brand-row h1{grid-area:title;min-width:0;text-align:center;font-size:14px;line-height:1.15;letter-spacing:.4px;font-weight:900;margin:1mm 0 0;padding:2mm 0 0;border-top:1px solid #999;white-space:nowrap}
-.meta{display:flex;justify-content:space-between;margin:7px 0;font-weight:bold;font-size:10px}
-.grid{display:grid;grid-template-columns:1fr 1fr;gap:4px 13px}
-.field{border-bottom:1px solid #d5dbe2;padding:3px 0;min-height:18px;overflow-wrap:anywhere}
-.field b{display:inline-block;min-width:100px}
-.full{grid-column:1/-1}
-table{width:100%;border-collapse:collapse;margin-top:3px;break-inside:auto}
-tr{break-inside:avoid;page-break-inside:avoid}
-th,td{border:1px solid #89929b;padding:5px 6px;text-align:left;line-height:1.2;font-size:10.5px}
-th{background:#f0f2f4;font-weight:700}
-.num{text-align:right;white-space:nowrap}
-.quote-payment-layout{display:grid;grid-template-columns:minmax(0,.95fr) minmax(0,1.05fr);column-gap:6mm;align-items:start;width:100%;max-width:100%;margin:6mm 0}
-.quote-breakup-block,.payment-block{min-width:0;width:100%;max-width:100%}
-.quote-payment-layout h2{font-size:12.5px;margin:0 0 5px}
-.quote-payment-layout .totals{margin:5px 0 0;width:100%;max-width:100%;font-weight:bold;font-size:10.5px}
-.quotation-breakup-table,.payment-details-table{width:100%!important;max-width:100%!important;table-layout:fixed!important;margin:3px 0 0!important}
-.quotation-breakup-table th,.quotation-breakup-table td{padding:5px 6px;font-size:10.5px;white-space:normal}
-.quotation-breakup-table th:first-child,.quotation-breakup-table td:first-child{width:65%;white-space:normal}
-.quotation-breakup-table th:last-child,.quotation-breakup-table td:last-child{width:35%;text-align:right;white-space:nowrap}
-.payment-details-table th,.payment-details-table td{padding:5px 4px;font-size:10px;white-space:normal;overflow-wrap:anywhere}
-.payment-details-table th:nth-child(1),.payment-details-table td:nth-child(1){width:8%;text-align:center}
-.payment-details-table th:nth-child(2),.payment-details-table td:nth-child(2){width:20%;white-space:normal;overflow-wrap:anywhere}
-.payment-details-table th:nth-child(3),.payment-details-table td:nth-child(3){width:18%;white-space:normal}
-.payment-details-table th:nth-child(4),.payment-details-table td:nth-child(4){width:24%;text-align:right;white-space:nowrap}
-.payment-details-table th:nth-child(5),.payment-details-table td:nth-child(5){width:30%;white-space:normal;overflow-wrap:anywhere}
-.otf-payment-notes{margin-top:5px;font-family:Arial,'Nirmala UI','Noto Sans Gujarati',sans-serif;font-size:10.5px;line-height:1.35;color:#18212b;break-inside:avoid;page-break-inside:avoid}.otf-payment-notes ol{margin:0;padding-left:17px}.otf-payment-notes li{padding:1.5px 0 2px 1px;overflow-wrap:anywhere}.otf-payment-notes li+li{margin-top:2px}
-.quote-payment-layout .totals div{display:grid;grid-template-columns:minmax(0,1fr) auto;justify-content:stretch;column-gap:4mm;padding:2.5px 0}
-.totals .discount-line{color:#087b42}
-.totals .grand-total{color:#087b42;font-size:14px;font-weight:900;border-top:1.5px solid #087b42;padding-top:5px;margin-top:3px}
-.totals .amount-words{display:block;color:#087b42;font-size:9.5px;font-weight:700;margin-top:5px;line-height:1.25}
-.quote-payment-layout+h2,.accessories-heading{margin-top:5mm}
-.note{border:1px solid #777;padding:6px;margin-top:7px;font-weight:bold;font-size:10.5px;break-inside:avoid;page-break-inside:avoid}
-.sign{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-top:1mm;min-height:16mm;break-inside:avoid;page-break-inside:avoid}
-.sign div{border-top:1px solid #222;padding-top:5px;text-align:center;font-size:10px}
-.small{font-size:9px;color:#444;line-height:1.25}
-.keep{break-inside:avoid;page-break-inside:avoid}
-@media screen{body{max-width:196mm;margin:0 auto;padding:7mm}}
-@media print{html,body{width:auto!important;height:auto!important;margin:0!important;padding:0!important}body{zoom:var(--otf-print-zoom,.92)!important;-webkit-print-color-adjust:exact;print-color-adjust:exact}button{display:none!important}h2,.note,.sign{break-inside:avoid;page-break-inside:avoid}}
-</style></head><body data-department="${escHtml(order.department||'Personal')}"><header><div class="otf-brand-row"><div class="otf-brand-left"><img src="${new URL('assets/mahindra-quotation-logo.png',window.location.href).href}" alt="Mahindra"></div><div class="otf-brand-dealer">SIDDHIVINAYAK MOTORS PVT. LTD.<small>AUTHORISED DEALER : MAHINDRA &amp; MAHINDRA LIMITED<br>Press Quarter, near BSNL Telephone Exchange, Chitra, Bhavnagar, Gujarat 364004</small></div><div class="otf-brand-right"><img src="${new URL('assets/siddhivinayak-motors-logo.png',window.location.href).href}" alt="Siddhivinayak Motors"></div><h1>OTF ORDER BOOK</h1></div><div class="meta"><span>OTF ORDER BOOK: ${escHtml(order.order_number)}</span><span>Date: ${escHtml(order.booking_date)}</span><span>Created: ${escHtml(order.created_at?new Date(order.created_at).toLocaleString('en-IN',{timeZone:'Asia/Kolkata'}):'—')}</span></div></header><div class="grid"><div class="field"><b>Quotation No.:</b> ${escHtml(q.quote_number)}</div><div class="field"><b>Enquiry No.:</b> ${escHtml(order.enquiry_number)}</div><div class="field"><b>Customer ID:</b> ${escHtml(order.customer_id)}</div><div class="field"><b>Invoice No.:</b> ${escHtml(order.invoice_number)}</div><div class="field"><b>Quote Date:</b> ${escHtml(q.quote_date)}</div><div class="field"><b>GSTIN:</b> ${escHtml(order.customer_gstin)}</div><div class="field"><b>Name:</b> ${escHtml(order.customer_name)}</div><div class="field"><b>Mobile:</b> ${escHtml(order.phone)}</div><div class="field full"><b>Address:</b> ${escHtml(order.address)}</div><div class="field"><b>City / District:</b> ${escHtml([order.city,order.district].filter(Boolean).join(' / '))}</div><div class="field"><b>Email:</b> ${escHtml(order.email)}</div><div class="field"><b>Aadhaar:</b> ${escHtml(order.aadhaar_number)}</div><div class="field"><b>PAN:</b> ${escHtml(order.pan_number)}</div><div class="field"><b>HPA:</b> ${escHtml(order.hpa)}</div><div class="field"><b>Booking Amount:</b> ${otfMoney(order.booking_amount)}</div><div class="field"><b>DOB:</b> ${escHtml(order.dob)}</div><div class="field"><b>Marriage Anniversary:</b> ${escHtml(order.marriage_anniversary)}</div><div class="field"><b>Nominee:</b> ${escHtml([order.nominee,order.nominee_relationship,order.nominee_age].filter(Boolean).join(' / '))}</div><div class="field"><b>Sales Executive:</b> ${escHtml(order.sales_person)}</div></div><h2>VEHICLE DETAILS — VERIFIED FROM STOCK REGISTER</h2><div class="grid"><div class="field"><b>Model:</b> ${escHtml(order.model)}</div><div class="field"><b>Variant:</b> ${escHtml(order.variant)}</div><div class="field"><b>Colour:</b> ${escHtml(order.colour)}</div><div class="field"><b>Chassis No.:</b> ${escHtml(order.chassis_number)}</div><div class="field"><b>Engine No.:</b> ${escHtml(order.engine_number)}</div><div class="field"><b>Stock Stage:</b> ${escHtml(v.stage)}</div></div><section class="quote-payment-layout"><div class="quote-breakup-block"><h2>QUOTATION PRICE BREAKUP</h2><table class="quotation-breakup-table"><thead><tr><th>Particular</th><th class="num">Amount</th></tr></thead><tbody>${rows}</tbody></table><div class="totals"><div class="subtotal-line"><span>SUB TOTAL</span><span>${otfMoney(q.subtotal)}</span></div><div class="discount-line"><span>LESS RETAIL OFFER</span><span>− ${otfMoney(retailOffer)}</span></div><div class="discount-line"><span>LESS EXCHANGE OFFER</span><span>− ${otfMoney(exchangeOffer)}</span></div><div class="grand-total"><span>GRAND TOTAL</span><span>${otfMoney(qFinalTotal)}</span></div><div class="amount-words">Amount in Words: ${escHtml(q.amount_words||numberWordsIndian(qFinalTotal)||'')}</div></div></div><div class="payment-block"><h2>PAYMENT DETAILS</h2><table class="payment-details-table"><thead><tr><th>SL</th><th>Payment</th><th>Date</th><th class="num">Amount</th><th>Mode / Reference</th></tr></thead><tbody>${payRows}</tbody></table><div class="otf-payment-notes"><ol><li>તમને આપવામાં આવેલું વધારાનું ડિસ્કાઉન્ટ શોરૂમ, RTO, ઇન્શ્યોરન્સ, એસેસરીઝ અને અન્ય ખર્ચમાંથી એડજસ્ટ કરવામાં આવશે. ડિલિવરી સમયે લાગુ પડતા ભાવ જ માન્ય રહેશે. આ બાબત માટે હું સહમત છું અને તેની બાંહેધરી આપું છું.</li><li>Full payment should be made within five days from the contract date.</li></ol></div></div></section><h2>EXCHANGE DETAILS</h2><div class="grid"><div class="field"><b>Old Car:</b> ${escHtml(exchange.model)}</div><div class="field"><b>Registration:</b> ${escHtml(exchange.registration)}</div><div class="field"><b>M.F. Year:</b> ${escHtml(exchange.manufacturing_year)}</div><div class="field"><b>Old Value:</b> ${otfMoney(exchange.old_value)}</div><div class="field"><b>Extra Support:</b> ${otfMoney(exchange.extra_support)}</div><div class="field"><b>Total Exchange:</b> ${otfMoney(exchange.total_value)}</div></div><h2 class="accessories-heading">ACCESSORIES DETAILS</h2><table><thead><tr><th>SL</th><th>Item</th><th>Part No.</th><th class="num">Amount</th></tr></thead><tbody>${accRows}</tbody></table><div class="note">ખાસ નોંધ: બુકિંગ કરાવ્યા બાદ વાહનના ભાવમાં જે વધઘટ થશે તે ગ્રાહકના શિરે રહેશે. વાહન ડિલિવરી સમયે જે ભાવ હશે તે જ લાગુ પડશે.</div><div class="small" style="margin-top:7px">${(order.terms||[]).map(escHtml).join(' · ')}<br>This order book is generated from the selected quotation and the independently verified stock chassis record.</div><div class="sign"><div>Customer Signature</div><div>SC Sign.</div><div>SM Sign.</div></div><script>window.onload=async()=>{const body=document.body;body.style.transform="none";body.style.width="196mm";body.style.maxWidth="none";body.style.margin="0";body.style.padding="0";body.style.zoom="1";/* Wait for both shared quotation logos to finish loading before printing; preserve all existing OTF content and fit calculations. */const brandImages=[...document.querySelectorAll('.otf-brand-row img')];await Promise.all(brandImages.map(img=>{if(img.complete&&img.naturalWidth>0)return Promise.resolve();return new Promise(resolve=>{img.addEventListener('load',resolve,{once:true});img.addEventListener('error',resolve,{once:true});setTimeout(resolve,5000);});}));const printableHeight=(330-14)*96/25.4;const contentHeight=Math.max(body.scrollHeight,1);const fitZoom=Math.min(.92,(printableHeight-18)/contentHeight);body.style.setProperty("--otf-print-zoom",String(fitZoom));setTimeout(()=>window.print(),300);};</script></body></html>`);
-    w.document.close();
-  }
-  let otfManagementRows=[],otfEditingId=null,otfManagementDepartment='Personal';
-  function canManageOtf(){return ['Super Admin','Admin','General Manager','Manager','Accountant','Accounts','HR','DMS'].includes(String(currentProfile?.designation||''))||currentProfile?.is_super_admin===true;}
-  function canEditOtfExecutiveName(){return ['Super Admin','Admin','General Manager','Manager'].includes(String(currentProfile?.designation||''))||currentProfile?.is_super_admin===true;}
-  function canDeleteOtf(){return canEditOtfExecutiveName()&&has('otf_management','view');}
-  async function loadOtfManagement(department=otfManagementDepartment){
-    if(!has('otf_management','view'))throw new Error('OTF Management view permission required.');
-    if(!allowedDepartmentList().includes(department))throw new Error('You do not have access to '+department+' OTF Management.');
-    otfManagementDepartment=department;
-    otfManagementRows=(await call(db().from('otf_order_books').select('*').eq('department',toDatabaseDepartment(department)).order('created_at',{ascending:false}).limit(2000))).map(row=>({...row,department:toAppDepartment(row.department)}));
-    renderOtfManagement();
-  }
-  window.otfOpenManagement=async function(department){
-    if(!['Personal','EV','Commercial','LMM'].includes(department))return;
-    if(!has('otf_management','view')){notify('OTF Management permission required.');return;}
-    if(!allowedDepartmentList().includes(department)){notify('You do not have access to '+department+'.');return;}
-    otfManagementDepartment=department;
-    if($('otfManagementDepartment'))$('otfManagementDepartment').value=department;
-    if($('otfManagementTitle'))$('otfManagementTitle').textContent=department+' — OTF Management';
-    await loadOtfManagement(department);
-  };
-  function renderOtfManagement(){
-    const body=$('otfManagementRows');if(!body)return;
-    const term=String($('otfManagementSearch')?.value||'').trim().toLowerCase(),dept=otfManagementDepartment,status=$('otfManagementStatus')?.value||'';
-    const rows=otfManagementRows.filter(r=>(!dept||r.department===dept)&&(!status||r.status===status)&&(!term||[r.order_number,r.customer_name,r.phone,r.chassis_number,r.model,r.variant].some(v=>String(v||'').toLowerCase().includes(term))));
-    if($('otfManagementCount'))$('otfManagementCount').textContent=rows.length+' Records';
-    body.innerHTML=rows.length?rows.map(r=>{const created=r.created_at?new Date(r.created_at):null;const dateText=created&&!Number.isNaN(created.getTime())?created.toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'—';const timeText=created&&!Number.isNaN(created.getTime())?created.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'}):'—';const executive=String(r.sales_person||'').trim();return '<tr><td><b>'+esc(r.order_number)+'</b></td><td><span>'+dateText+'</span><small style="display:block;color:#718096;margin-top:3px">'+timeText+'</small></td><td>'+(canEditOtfExecutiveName()?'<button type="button" class="otf-executive-edit" data-otf-executive-edit="'+esc(r.id)+'" title="Click to edit Executive name">'+esc(executive||'—')+' <span aria-hidden="true">✎</span></button>':'<span>'+esc(executive||'—')+'</span>')+'</td><td>'+esc(r.customer_name)+'</td><td>'+esc(r.phone)+'</td><td>'+esc([r.model,r.variant].filter(Boolean).join(' / '))+'</td><td>'+esc(r.chassis_number)+'</td><td>'+otfMoney(r.booking_amount)+'</td><td>'+esc(r.department)+'</td><td><select class="field" data-otf-status="'+esc(r.id)+'" style="min-width:110px;min-height:32px;padding:5px"><option '+(r.status==='BOOKED'?'selected':'')+'>BOOKED</option><option '+(r.status==='IN PROCESS'?'selected':'')+'>IN PROCESS</option><option '+(r.status==='DELIVERED'?'selected':'')+'>DELIVERED</option><option '+(r.status==='CANCELLED'?'selected':'')+'>CANCELLED</option></select></td><td><div class="'+(canDeleteOtf()&&r.status==='CANCELLED'?'has-delete':'')+'" style="display:flex;gap:5px"><button class="btn small" data-otf-mprint="'+esc(r.id)+'">Print</button><button class="btn small primary" data-otf-edit="'+esc(r.id)+'">Edit</button>'+(canDeleteOtf()&&r.status==='CANCELLED'?'<button class="btn small" style="padding:6px 4px;color:#c62828;border-color:#efc3c5" data-otf-delete="'+esc(r.id)+'">Delete</button>':'')+'</div></td></tr>';}).join(''):'<tr><td colspan="11" class="empty">No OTF records found for the selected filters.</td></tr>';
-    if(!canManageOtf()||!has('otf_management','edit')){body.querySelectorAll('[data-otf-status]').forEach(sel=>sel.disabled=true);body.querySelectorAll('[data-otf-edit]').forEach(btn=>btn.hidden=true);}
-    body.querySelectorAll('[data-otf-executive-edit]').forEach(btn=>btn.addEventListener('click',async()=>{try{if(!canEditOtfExecutiveName())throw new Error('Only Manager and above can change the OTF Executive name.');const record=otfManagementRows.find(x=>x.id===btn.dataset.otfExecutiveEdit);if(!record)return;const next=window.prompt('Executive name for '+record.order_number+':',record.sales_person||'');if(next===null)return;const name=next.trim();if(!name)throw new Error('Executive name cannot be empty.');if(name.length>120)throw new Error('Executive name is too long.');await call(db().rpc('update_otf_executive_name',{p_otf_id:record.id,p_sales_person:name}));await audit('otf_management','edit','Updated OTF Executive name','otf_order_book',record.id,{previous:record.sales_person||'',sales_person:name});notify('Executive name updated.');await loadOtfManagement();}catch(e){notify(e.message);}}));
-    body.querySelectorAll('[data-otf-mprint]').forEach(btn=>btn.addEventListener('click',()=>{const r=otfManagementRows.find(x=>x.id===btn.dataset.otfMprint);if(r)otfPrintDocument(r);}));
-     body.querySelectorAll('[data-otf-delete]').forEach(btn=>btn.addEventListener('click',async()=>{
-       try{
-         if(!canDeleteOtf())throw new Error('Only Super Admin, Admin, General Manager or Manager can delete OTF records.');
-         const record=otfManagementRows.find(x=>x.id===btn.dataset.otfDelete);if(!record)return;
-         if(record.status!=='CANCELLED')throw new Error('Only CANCELLED OTF records can be deleted. Change the status to CANCELLED first.');
-         if(!window.confirm('Permanently delete OTF '+(record.order_number||'')+'?\n\nOnly this cancelled OTF record will be deleted. Its quotation and vehicle records will remain unchanged.'))return;
-         btn.disabled=true;
-         await call(db().rpc('delete_otf_order_book',{p_otf_id:record.id}));
-         notify('Cancelled OTF record deleted. Quotation and vehicle records remain unchanged.');
-         await loadOtfManagement();
-       }catch(error){btn.disabled=false;notify(error.message||'Could not delete OTF record.');}
-     }));
-    body.querySelectorAll('[data-otf-status]').forEach(sel=>sel.addEventListener('change',async()=>{try{if(!canManageOtf()||!has('otf_management','edit'))throw new Error('OTF edit permission is required to change status.');await call(db().from('otf_order_books').update({status:sel.value,updated_by:currentUser.id,updated_at:new Date().toISOString()}).eq('id',sel.dataset.otfStatus));await audit('otf_management','edit','Updated OTF status','otf_order_book',sel.dataset.otfStatus,{status:sel.value});notify('OTF status updated.');await loadOtfManagement();}catch(e){notify(e.message);await loadOtfManagement().catch(()=>{});}}));
-    body.querySelectorAll('[data-otf-edit]').forEach(btn=>btn.addEventListener('click',()=>openOtfForEdit(btn.dataset.otfEdit)));
-  }
-  function openOtfForEdit(id){
-    if(!canManageOtf()||!has('otf_management','edit'))return notify('OTF edit permission is required.');
-    const r=otfManagementRows.find(x=>x.id===id);if(!r)return;
-    window.otfOpenDepartment(r.department).then(()=>{
-      otfEditingId=r.id;otfSelectedQuote={id:r.quotation_id,quote_number:r.quotation_snapshot?.quote_number||'',quote_date:r.quotation_snapshot?.quote_date||'',status:r.quotation_snapshot?.status||null,customer_name:r.customer_name,phone:r.phone,customer_gstin:r.customer_gstin,email:r.email,address:r.address,hypo:r.hpa,model:r.model,variant:r.variant,total:r.quotation_snapshot?.total||0,subtotal:r.quotation_snapshot?.subtotal||0,discount:r.quotation_snapshot?.discount||0,amount_words:r.quotation_snapshot?.amount_words||'',quotation_items:r.quotation_snapshot?.items||[],sales_person:r.sales_person};
-      otfVerifiedVehicle={id:r.vehicle_id||null,chassis_number:r.chassis_number,engine_number:r.engine_number,model:r.model,variant:r.variant,colour:r.colour,status:r.vehicle_snapshot?.status,stage:r.vehicle_snapshot?.stage,manufacturing_year:r.vehicle_snapshot?.manufacturing_year,external:!!r.is_external_vehicle};
-      const set=(id,v)=>{if($(id))$(id).value=v??'';};
-      set('otfCustomerName',r.customer_name);set('otfCustomerPhone',r.phone);set('otfCustomerGstin',r.customer_gstin);set('otfEmail',r.email);set('otfAddress',r.address);set('otfCity',r.city);set('otfDistrict',r.district);set('otfHpa',r.hpa);set('otfBookingAmount',r.booking_amount);set('otfBookingDate',r.booking_date);set('otfEnquiryNumber',r.enquiry_number);set('otfCustomerId',r.customer_id);set('otfInvoiceNumber',r.invoice_number);set('otfAadhaar',r.aadhaar_number);set('otfPan',r.pan_number);set('otfDob',r.dob);set('otfAnniversary',r.marriage_anniversary);set('otfNominee',r.nominee);set('otfNomineeRelation',r.nominee_relationship);set('otfNomineeAge',r.nominee_age);set('otfChassisInput',r.chassis_number);
-      if($('otfVehicleVerified')){$('otfVehicleVerified').hidden=false;$('otfVehicleVerified').textContent=(r.is_external_vehicle?'EXTERNAL VEHICLE · Not in Stock Register · ':'VERIFIED · ')+r.chassis_number+' · '+r.model+' / '+(r.variant||'');}
-      if($('otfSelectedQuote')){$('otfSelectedQuote').hidden=false;$('otfSelectedQuote').textContent='Editing OTF '+r.order_number+' · '+r.customer_name;}
-      const ex=r.exchange_details||{};set('otfExchangeModel',ex.model);set('otfExchangeReg',ex.registration);set('otfExchangeYear',ex.manufacturing_year);set('otfExchangeValue',ex.old_value);set('otfExchangeSupport',ex.extra_support);set('otfExchangeTotal',ex.total_value);
-      $('otfPayments').innerHTML='';(r.payment_details||[]).forEach(p=>{addOtfPayment();const row=$('otfPayments').lastElementChild;if(row)for(const [k,v] of Object.entries({type:p.type,date:p.date,amount:p.amount,mode:p.mode}))row.querySelector('[data-pay="'+k+'"]').value=v??'';});updateOtfPaymentTotal();
-      $('otfAccessories').innerHTML='';(r.accessories_details||[]).forEach(p=>{addOtfAccessory();const row=$('otfAccessories').lastElementChild;if(row)for(const [k,v] of Object.entries({item:p.item,part:p.part_number,amount:p.amount}))row.querySelector('[data-acc="'+k+'"]').value=v??'';});
-      if($('otfSaveOrder'))$('otfSaveOrder').textContent='Update OTF Order Book';
-      if($('otfSavePrintOrder'))$('otfSavePrintOrder').textContent='Update & Print A4';
-      if($('otfFormStatus'))$('otfFormStatus').textContent='Editing '+r.order_number;
-      window.showPage?.('otf-order-book');
-    }).catch(e=>notify(e.message));
   }
   async function saveOtfOrder(printAfter=false){
     let popup=null;
@@ -2786,7 +2623,8 @@ th{background:#f0f2f4;font-weight:700}
       $('otfPhoneSearch')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchOtfQuotes().catch(x=>notify(x.message));}});
       $('otfChassisInput')?.addEventListener('input',()=>{otfVerifiedVehicle=null;if($('otfVehicleVerified')){$('otfVehicleVerified').hidden=true;$('otfVehicleVerified').textContent='';}if($('otfPrintPreview'))$('otfPrintPreview').disabled=true;});
       $('otfImportStock')?.addEventListener('click',()=>openOtfStockPicker().catch(e=>notify('Could not load Stock Register: '+e.message)));
-      $('otfVerifyChassis')?.addEventListener('click',()=>verifyOtfChassis().catch(e=>{otfVerifiedVehicle=null;if($('otfVehicleVerified')){$('otfVehicleVerified').hidden=false;$('otfVehicleVerified').textContent=e.message;}if($('otfPrintPreview'))$('otfPrintPreview').disabled=true;if(/already has an active OTF booking/i.test(e.message))otfSetStatus(e.message,true);notify(e.message);}));
+      $('otfAddExternalVehicle')?.addEventListener('click',()=>markOtfExternalVehicle().catch(e=>notify(e.message)));
+
       $('otfSaveOrder')?.addEventListener('click',()=>saveOtfOrder(false));
       $('otfSavePrintOrder')?.addEventListener('click',()=>saveOtfOrder(true));
       $('otfPrintPreview')?.addEventListener('click',()=>{if(otfSelectedQuote&&otfVerifiedVehicle){const draft=buildOtfPayload();otfPrintDocument({...draft,order_number:'PREVIEW',created_at:new Date().toISOString()});}});
