@@ -2501,7 +2501,7 @@ function getQuotePayload(){
  const items=[];
  // Save normal charges first, then exactly the two fixed discount rows.
  charges.querySelectorAll('.charge-row').forEach(r=>{
-  const name=(r.querySelector('.q-charge-name')?.textContent||r.querySelector('.q-charge-name')?.value||r.querySelector('select')?.value||r.querySelector('.q-charge-editable')?.value||r.querySelector('.amount')?.dataset.charge||'Charge').trim();
+  const name=(r.querySelector('.amount')?.dataset.charge||r.querySelector('.q-charge-name')?.textContent||r.querySelector('.q-charge-name')?.value||r.querySelector('select')?.value||r.querySelector('.q-charge-editable')?.value||'Charge').trim();
   const amount=Math.max(0,Number(r.querySelector('.amount')?.value)||0);
   items.push({name,amount,discount:false,custom:r.dataset.customCharge==='true'});
  });
@@ -2936,8 +2936,11 @@ function quoteApplyPriceList(selectedMatch){
  const details=Array.isArray(match.components)?match.components:(Array.isArray(match.other_data?.components)?match.other_data.components:[]);
  const isEv=String(match.department||currentQuoteDepartment||'').toUpperCase()==='EV';
  const rows=[];
- const accessoriesComponent=details.find(p=>/accessor(?:y|ies)(?:\s+kit)?/i.test(String(p?.label||'')));
+ const isCommercial=String(match.department||currentQuoteDepartment||'').toUpperCase()==='COMMERCIAL';
+ const accessoriesComponent=details.find(p=>/accessor(?:y|ies)(?:\s+kit)?|^asse$/i.test(String(p?.label||'')));
  const accessoriesPrice=Number(accessoriesComponent?.value||0);
+ const consumerScheme=Number(details.find(p=>/consumer\s*scheme/i.test(String(p?.label||'')))?.value||match.other_data?.consumerScheme||0);
+ const insuranceOptions=details.filter(p=>/insurance/i.test(String(p?.label||''))&&!/taxi/i.test(String(p?.label||''))&&Number(p.value)>0).map(p=>({label:String(p.label).trim(),value:Number(p.value)}));
  const hasLabel=(re)=>rows.some(x=>re.test(x.label));
  if(isEv){
   const a=details.find(p=>/vehicle\s*price\s*\(\s*A\s*\)/i.test(String(p.label||'')));
@@ -2949,15 +2952,21 @@ function quoteApplyPriceList(selectedMatch){
  details.forEach(part=>{
   if(!part||!String(part.label||'').trim())return;
   const label=String(part.label).trim();
-  if(/total\s*on[\s-]*road|on[\s-]*road\s*total/i.test(label))return;
+  if(/^(?:total|grand\s*total|on[\s-]*road\s*total|total\s*on[\s-]*road(?:\s*price)?|total\s*onroad)$/i.test(label)||/total\s*on[\s-]*road|on[\s-]*road\s*total/i.test(label))return;
+  if(/consumer\s*scheme/i.test(label))return;
   if(/^A$|^B$|^A\s*\+\s*B$/i.test(label))return;
   if(isEv&&(/vehicle\s*price\s*\(\s*A\s*\)|charger\s*price\s*\(\s*B\s*\)|ex[-\s]*showroom.*A\s*\+\s*B/i.test(label)))return;
   if(/insurance\s*\(\s*taxi/i.test(label))return;
-  if(/accessor/i.test(label))return;
+  if(/accessor|^asse$/i.test(label))return;
   if(/coation|coating|ceramic|\bppf\b/i.test(label))return;
-  if(/insurance/i.test(label)&&hasLabel(/insurance/i))return;
+  if(/insurance/i.test(label))return;
   rows.push({label,value:Number(part.value||0)});
  });
+ if(insuranceOptions.length){
+  const insuranceIndex=rows.findIndex(x=>/RTO|ROAD\s*TAX/i.test(x.label));
+  const insuranceRow={label:'INSURANCE',value:insuranceOptions[0].value,insuranceOptions};
+  rows.splice(insuranceIndex>=0?insuranceIndex+1:rows.length,0,insuranceRow);
+ }
  if(!rows.length){
   rows.push(
    {label:'Ex-Showroom Price',value:Number(match.exShowroom??match.ex_showroom??0)},
@@ -2982,14 +2991,28 @@ function quoteApplyPriceList(selectedMatch){
   const wrap=document.createElement('div');wrap.className='amount-wrap';
   const currency=document.createElement('span');currency.textContent='₹';
   const input=document.createElement('input');input.className='amount';input.type='text';input.inputMode='decimal';input.placeholder='0.00';input.value=Number(part.value||0).toFixed(2);input.dataset.charge=String(part.label||'Other');
+  if(Array.isArray(part.insuranceOptions)&&part.insuranceOptions.length>1){
+   const selector=document.createElement('select');selector.className='q-insurance-option';selector.setAttribute('aria-label','Select insurance option');
+   part.insuranceOptions.forEach((option,index)=>{const opt=document.createElement('option');opt.value=String(option.value);opt.textContent=option.label+' · '+money(option.value);selector.appendChild(opt);if(index===0)opt.selected=true;});
+   selector.addEventListener('change',()=>{const selected=part.insuranceOptions[selector.selectedIndex];if(!selected)return;input.value=selected.value.toFixed(2);input.dataset.charge='Insurance ('+selected.label+')';name.firstChild.textContent='INSURANCE · '+selected.label;calc();});
+   name.textContent='INSURANCE · '+part.insuranceOptions[0].label;input.dataset.charge='Insurance ('+part.insuranceOptions[0].label+')';name.appendChild(selector);
+  }
   wrap.append(currency,input);row.append(number,name,wrap);
   // Price List rows are baseline rows and cannot be deleted.
   return row;
  };
  rows.forEach((part,i)=>charges.appendChild(makeRow(part,i+1)));
  quoteDiscounts.innerHTML=defaultQuoteDiscountMarkup;
+ const retailDiscountInput=quoteDiscounts.querySelector('.discount-charge .amount');
+ const retailDiscountLabel=quoteDiscounts.querySelector('.discount-charge .q-charge-name');
+ if(isCommercial&&consumerScheme>0){
+  if(retailDiscountLabel)retailDiscountLabel.textContent='LESS RETAIL OFFER (CONSUMER SCHEME · IF ELIGIBLE)';
+  if(retailDiscountInput){retailDiscountInput.value='';retailDiscountInput.placeholder='Up to '+money(consumerScheme)+' · apply if eligible';retailDiscountInput.title='Consumer Scheme is optional and must be applied only when customer eligibility is confirmed.';}
+ }
+ const variantInput=document.getElementById('qVariant');
+ if(isCommercial&&variantInput&&!variantInput.value.trim())variantInput.value='As per Price List';
  renumberCharges();calc();
- const status=document.getElementById('qPriceListStatus');if(status)status.textContent='Price List applied: '+match.vehicle+' · '+match.variant+' · Accessories Kit from Price List · Coating ₹0.00';
+ const status=document.getElementById('qPriceListStatus');if(status)status.textContent='Price List applied: '+match.vehicle+' · '+(match.variant||'As per Price List')+' · Insurance option selectable · Consumer Scheme optional (if eligible).';
  return true;
 }
 function quoteClearPriceListRows(){
