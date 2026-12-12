@@ -2940,7 +2940,7 @@ function quoteApplyPriceList(selectedMatch){
  const accessoriesComponent=details.find(p=>/accessor(?:y|ies)(?:\s+kit)?|^asse$/i.test(String(p?.label||'')));
  const accessoriesPrice=Number(accessoriesComponent?.value||0);
  const consumerScheme=Number(details.find(p=>/consumer\s*scheme/i.test(String(p?.label||'')))?.value||match.other_data?.consumerScheme||0);
- const insuranceOptions=details.filter(p=>/(?:insurance|^ins\b)/i.test(String(p?.label||''))&&!/taxi/i.test(String(p?.label||''))&&Number(p.value)>0).map(p=>({label:String(p.label).trim(),value:Number(p.value)}));
+ const insuranceOptions=isCommercial?details.filter(p=>/(?:insurance|^ins\b)/i.test(String(p?.label||''))&&!/taxi/i.test(String(p?.label||''))&&Number(p.value)>0).map(p=>({label:String(p.label).trim(),value:Number(p.value)})):[];
  const hasLabel=(re)=>rows.some(x=>re.test(x.label));
  if(isEv){
   const a=details.find(p=>/vehicle\s*price\s*\(\s*A\s*\)/i.test(String(p.label||'')));
@@ -2959,7 +2959,8 @@ function quoteApplyPriceList(selectedMatch){
   if(/insurance\s*\(\s*taxi/i.test(label))return;
   if(/accessor|^asse$/i.test(label))return;
   if(/coation|coating|ceramic|\bppf\b/i.test(label))return;
-  if(/(?:insurance|^ins\b)/i.test(label))return;
+  if(/(?:insurance|^ins\b)/i.test(label)&&isCommercial)return;
+  if(/(?:insurance|^ins\b)/i.test(label)&&hasLabel(/(?:insurance|^ins\b)/i))return;
   rows.push({label,value:Number(part.value||0)});
  });
  if(insuranceOptions.length){
