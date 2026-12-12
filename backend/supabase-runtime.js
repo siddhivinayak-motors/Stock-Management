@@ -165,8 +165,11 @@
     // Super Admin can view all records, but audit() below never records Super Admin activity.
     const role=String(currentProfile?.designation||'').trim();
     const roleKey=role.toLowerCase();
-    // Backup & Restore is reserved for the unique Super Admin account.
-    if(module==='backup_restore') return resetIsSuperAdmin() || (currentUser?.id==='64a4977d-32ba-444f-a36f-22bdcfd41f4c' && (permissions.get('backup_restore')||[]).includes(action));
+    // Backup download is available only to the four approved roles. Restore remains Super Admin only.
+    if(module==='backup_restore'){
+      if(action==='restore') return resetIsSuperAdmin();
+      return !!currentProfile && currentProfile.status==='active' && ['super admin','admin','general manager','manager'].includes(roleKey);
+    }
     if(module==='common_excel_upload'&&!['super admin','admin','general manager','manager','hr'].includes(roleKey)) return false;
     // Price List visibility follows the employee's explicitly saved module permission.
     // Treat the canonical Super Admin designation as a full-access identity too.
@@ -1951,7 +1954,8 @@
   function resetIsSuperAdmin(){return !!currentUser&&currentUser.id===RESET_OWNER_UID&&currentProfile?.user_id===RESET_OWNER_UID&&currentProfile?.is_super_admin===true&&String(currentProfile?.status||'').toLowerCase()==='active';}
   function syncOperationalResetVisibility(){
     const allowed=!!currentProfile&&currentProfile.user_id===RESET_OWNER_UID&&currentProfile.is_super_admin===true&&String(currentProfile.status||'').toLowerCase()==='active';
-    const area=$('svOperationalResetArea'),dialog=$('svResetDialog');
+    const area=$('svOperationalResetArea'),dialog=$('svResetDialog'),restoreArea=$('svRestoreArea');
+    if(restoreArea){restoreArea.style.display=allowed?'block':'none';restoreArea.hidden=!allowed;}
     if(area){area.style.display=allowed?'block':'none';area.hidden=false;}
     if(!allowed&&dialog)dialog.hidden=true;
     if(!allowed&&$('svResetSelectionSummary'))$('svResetSelectionSummary').hidden=true;
@@ -2810,6 +2814,23 @@ th{background:#f0f2f4;font-weight:700}
     }
   }
 
+  async function downloadBusinessBackup(){
+    const role=String(currentProfile?.designation||'').trim().toLowerCase();
+    const isRoot=!!currentProfile?.is_super_admin||role==='super admin';
+    if(!currentUser||!currentProfile||currentProfile.status!=='active'||!['super admin','admin','general manager','manager'].includes(role)){
+      throw new Error('Backup download is permitted only for Super Admin, Admin, General Manager and Manager.');
+    }
+    const {data,error}=await db().functions.invoke('business-backup',{body:{}});
+    if(error)throw new Error(error.message||'Secure backup request failed.');
+    const payload=typeof data==='string'?JSON.parse(data):data;
+    if(!payload||payload.format!=='SVM-SUPABASE-BUSINESS-BACKUP'||!payload.tables)throw new Error(payload?.error||'The server returned an invalid backup file.');
+    const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+    const url=URL.createObjectURL(blob),a=document.createElement('a');
+    a.href=url;a.download='Siddhivinayak-Database-Backup-'+new Date().toISOString().slice(0,10)+'.json';
+    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+    return {tableCount:Object.keys(payload.tables).length,scope:payload.departmentScope||[]};
+  }
+
   async function init() {
     if(!window.supabase?.createClient) throw new Error('Supabase JavaScript SDK failed to load.');
     client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
@@ -2831,7 +2852,7 @@ th{background:#f0f2f4;font-weight:700}
     const logout=$('logoutBtn');if(logout){logout.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();signOut().catch(err=>notify(err.message));},true);}
     // holdRender already queries and renders Supabase directly; do not wrap it via loadHolds (would recurse).
     window.holdDecision=(id,decision)=>decideHold(id,decision).catch(e=>notify(e.message));
-    window.SVMBackend={client:()=>db(),get user(){return currentUser;},get profile(){return currentProfile;},has,allowedDepartments:allowedDepartmentList,canAccessDepartment:department=>allowedDepartmentList().some(d=>String(d).trim().toLowerCase()===String(department||'').trim().toLowerCase()),signOut,changeOwnPassword,loadVehicles,saveVehicle,updateVehicle,markVehicleRetail,deleteVehicle,saveQuotation,loadQuotations,publishPriceList,loadPriceLists,loadEmployees,refreshEmployees:renderEmployees,loadAudit,loadImportHistory,loadQuoteCompanySettings,applyQuoteCompanyDetails,refreshQuotationSalesConsultants,audit};
+    window.SVMBackend={client:()=>db(),get user(){return currentUser;},get profile(){return currentProfile;},has,allowedDepartments:allowedDepartmentList,canAccessDepartment:department=>allowedDepartmentList().some(d=>String(d).trim().toLowerCase()===String(department||'').trim().toLowerCase()),downloadBackup:downloadBusinessBackup,signOut,changeOwnPassword,loadVehicles,saveVehicle,updateVehicle,markVehicleRetail,deleteVehicle,saveQuotation,loadQuotations,publishPriceList,loadPriceLists,loadEmployees,refreshEmployees:renderEmployees,loadAudit,loadImportHistory,loadQuoteCompanySettings,applyQuoteCompanyDetails,refreshQuotationSalesConsultants,audit};
     window.SVMBackend.loadOtfManagement=loadOtfManagement;
     window.dispatchEvent(new Event('svm:ready'));
   }
