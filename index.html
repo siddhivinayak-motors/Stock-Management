@@ -2821,7 +2821,7 @@ function getQuotePayload(){
  const totals=calc(),model=document.getElementById('qVehicle').value.trim(),customer=document.getElementById('qCustomer').value.trim(),phone=document.getElementById('qPhone').value.trim();
  if(!model||!customer||phone.length!==10){toast('Enter Model, Customer / Lessee and valid 10-digit mobile number');return null}
  const items=[];
- charges.querySelectorAll('.charge-row').forEach(r=>{const input=r.querySelector('.amount');const name=r.querySelector('.q-charge-name')?.value?.trim()||r.querySelector('.q-charge-name')?.textContent.trim()||r.querySelector('select')?.value||input?.dataset?.charge||'Other';items.push({name,amount:Number(input?.value)||0,discount:isDiscountChargeRow(r)})});
+ charges.querySelectorAll('.charge-row').forEach(r=>{const input=r.querySelector('.amount');const name=r.querySelector('.q-charge-name')?.value?.trim()||r.querySelector('.q-charge-name')?.textContent.trim()||r.querySelector('select')?.value||input?.dataset?.charge||'Other';items.push({name,amount:Math.max(0,Math.round(Number(input?.value)||0)),discount:isDiscountChargeRow(r)})});
  const discountRows=[...document.querySelectorAll('#quoteDiscounts .discount-charge')];
  [['LESS RETAIL OFFER',0],['LESS EXCHANGE OFFER',1]].forEach(([name,index])=>{
   const amount=Math.max(0,Math.round(Number(discountRows[index]?.querySelector('.amount')?.value)||0));
