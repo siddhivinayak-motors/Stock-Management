@@ -230,7 +230,7 @@
  async function previewDepartment(department,input){
   var file=input&&input.files&&input.files[0];
   if(!file){status('Select an Excel file for '+department+'.',true);return;}
-  if(!/\\.(xlsx|xls)$/i.test(file.name)){status('Only Excel .xlsx or .xls workbooks are supported.',true);input.value='';return;}
+  if(!/\.(xlsx|xls)$/i.test(file.name)){status('Only Excel .xlsx or .xls workbooks are supported.',true);input.value='';return;}
   var api=window.SVMBackend,btn=$('plUploadButton');
   if(!api||!api.has('price_list_management','create')){status('You do not have permission to upload price lists.',true);input.value='';return;}
   if(allowedDepartments().indexOf(department)<0){status('You do not have access to the '+department+' department.',true);input.value='';return;}
