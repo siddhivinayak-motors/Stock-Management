@@ -986,6 +986,11 @@
           // A changed customer/mobile/model/variant is a new quotation identity.
           // Keep the original record and let the database create or update the new identity.
           editingQuotationId=null;
+          if($('quotationPageTitle'))$('quotationPageTitle').textContent=dept+' — New Quotation';
+          const editHead=document.querySelector('#view-quotation .card-title');if(editHead)editHead.textContent='Create New Quotation';
+          const editDesc=document.querySelector('#view-quotation .card-desc');if(editDesc)editDesc.textContent='A changed customer or vehicle identity is saved as a new quotation.';
+          const editTag=document.querySelector('#view-quotation .card-head .pill');if(editTag){editTag.textContent='NEW';editTag.className='pill red';}
+          if($('saveQuote'))$('saveQuote').textContent='Save Quotation';
           notify('Customer or vehicle identity changed. A new quotation will be created.');
         }
       }
@@ -994,7 +999,6 @@
         const existing=quoteRecords.find(other=>other.id===editingQuotationId);
         if(!canChangeQuotationSalesConsultant() && String(q.salesConsultantId||currentUser.id)!==String(existing?.createdBy||currentUser.id)) throw new Error('Only Manager, General Manager, Admin and Super Admin can change the Sales Consultant.');
         const id=editingQuotationId;
-        if(quoteRecords.some(other=>other.id!==id&&sameQuoteKey(q,other))) throw new Error('આ જ ગ્રાહક, મોબાઇલ નંબર, ગાડી અને Grand Totalનું બીજું quotation પહેલેથી નોંધાયેલું છે. Duplicate quotation તરીકે ફેરફાર સેવ નહીં થાય.');
         const payload={
           quote_number:q.no||existing?.no,quote_date:q.date||new Date().toISOString().slice(0,10),
           customer_name:q.customer,phone:q.phone,address:q.address,customer_gstin:q.customerGstin||null,sales_mobile:q.salesMobile||null,vehicle_count:Number(q.vehicleNos||1),
@@ -1046,7 +1050,7 @@
         const savedIndex=quoteRecords.findIndex(x=>x.id===saved.id);
         if(savedIndex>=0)window.printSavedQuote(savedIndex);
       }
-    } catch(e){console.error(e);const duplicateError=e.code==='23505'||String(e.message||'').includes('Duplicate quotation');notify(duplicateError?'આ જ ગ્રાહક, મોબાઇલ નંબર, ગાડી અને Grand Totalનું quotation પહેલેથી નોંધાયેલું છે. ફરીથી એન્ટ્રી કરી શકાશે નહીં.':(e.message||'Could not save quotation.'));}
+    } catch(e){console.error(e);const duplicateError=e.code==='23505'||String(e.message||'').includes('Duplicate quotation');notify(duplicateError?'આ ગ્રાહક અને ગાડીની ઓળખ સાથે quotation પહેલેથી ઉપલબ્ધ છે. Existing quotation update કરો.':(e.message||'Could not save quotation.'));}
   };
   window.printCurrentSavedQuote = () => {
     const phone=String($('qPhone')?.value||'').replace(/\D/g,'');
