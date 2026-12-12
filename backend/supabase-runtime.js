@@ -453,29 +453,33 @@
     // Quotation users also need read access to the current published price list to prepare a quote.
     if(!has('price_list_management','view')&&!has('quotation_management','view')) return;
     const departments=allowedDepartmentList();
+    const toDatabaseDepartment=department=>department==='LMM'?'LLM':department;
+    const toAppDepartment=department=>department==='LLM'?'LMM':department;
     const by={Personal:[],EV:[],Commercial:[],LMM:[]};
     if(!departments.length){window.plData=by;window.plHistory=[];if(typeof window.plRender==='function')window.plRender();return;}
-    // Restrict at the Supabase query itself, not only after downloading rows.
-    const versions=await call(db().from('price_list_versions').select('*').in('department',departments).order('published_at',{ascending:false}));
+    // The stock module historically calls this department LMM; Price List tables store the approved code LLM.
+    const databaseDepartments=departments.map(toDatabaseDepartment);
+    const versions=await call(db().from('price_list_versions').select('*').in('department',databaseDepartments).order('published_at',{ascending:false}));
     const loaded=new Set();
     for(const v of versions){
-      if(loaded.has(v.department))continue;
-      loaded.add(v.department);
+      const appDepartment=toAppDepartment(v.department);
+      if(loaded.has(appDepartment))continue;
+      loaded.add(appDepartment);
       let items=[],from=0,chunk=1000;
       while(true){
         const part=await call(db().from('price_list_items').select('*').eq('version_id',v.id).order('vehicle').range(from,from+chunk-1));
         items.push(...part);if(part.length<chunk)break;from+=chunk;
       }
-      by[v.department]=items.map(x=>({...x,exShowroom:Number(x.ex_showroom||0),rto:Number(x.rto||0)}));
+      by[appDepartment]=items.map(x=>({...x,department:appDepartment,exShowroom:Number(x.ex_showroom||0),rto:Number(x.rto||0)}));
     }
-    window.plData=by;window.plHistory=versions.map(v=>({version:v.version_label,dept:v.department,file:v.source_file||'',date:v.published_at,rows:v.row_count}));
+    window.plData=by;window.plHistory=versions.map(v=>({version:v.version_label,dept:toAppDepartment(v.department),file:v.source_file||'',date:v.published_at,rows:v.row_count}));
     if(typeof window.plRender==='function') window.plRender();
   }
   async function publishPriceList(rowsByDepartment,sourceFile='',fileObjects=[],withinFileDuplicates=0) {
     if(!has('price_list_management','create')) throw new Error('No permission to upload price lists.');
-    // Always compare against the latest published version before deciding what is new.
     await loadPriceLists();
     const departments=['Personal','EV','Commercial','LMM'];
+    const toDatabaseDepartment=department=>department==='LMM'?'LLM':department;
     const normKey=value=>String(value==null?'':value).toUpperCase().replace(/\\bBS[\\s_.-]*6(?:\\.?2)?\\b/g,' ').replace(/\\bREFRESH\\b|\\bNEW\\b/g,' ').replace(/[^A-Z0-9]/g,'');
     const identity=(dept,row)=>[dept,normKey(row.vehicle),normKey(row.variant),normKey(row.colour)].join('|');
     const signature=row=>{
@@ -491,11 +495,7 @@
       const map=new Map(),merged=[];
       oldItems.forEach(old=>{
         const key=identity(department,{vehicle:old.vehicle,variant:old.variant,colour:old.colour});
-        if(!map.has(key)){map.set(key,merged.length);merged.push({
-          department,vehicle:old.vehicle,variant:old.variant||'',colour:old.colour||'',
-          exShowroom:Number(old.ex_showroom||0),rto:Number(old.rto||0),
-          ...(old.other_data||{}),other_data:old.other_data||{}
-        });}
+        if(!map.has(key)){map.set(key,merged.length);merged.push({department,vehicle:old.vehicle,variant:old.variant||'',colour:old.colour||'',exShowroom:Number(old.ex_showroom||0),rto:Number(old.rto||0),...(old.other_data||{}),other_data:old.other_data||{}});}
       });
       const incoming=rowsByDepartment[department]||[];
       let added=0,updated=0,skipped=0;
@@ -510,7 +510,7 @@
       });
       report.added+=added;report.updated+=updated;report.skipped+=skipped;
       report.departments[department]={added,updated,skipped,total:merged.length};
-      if(incoming.length){incomingByDepartment[department]=incoming;}
+      if(incoming.length)incomingByDepartment[department]=incoming;
       if(incoming.length&&(added||updated))mergedByDepartment[department]=merged;
       report.total+=merged.length;
     }
@@ -529,14 +529,15 @@
     }
     const allFileRefs=storagePaths.length?storagePaths.join(' | '):sourceFile;
     for(const [department,rows] of Object.entries(mergedByDepartment)){
+      const databaseDepartment=toDatabaseDepartment(department);
       const incoming=incomingByDepartment[department]||[];
       const dReport=report.departments[department]||{added:0,updated:0,skipped:0};
       const version=await call(db().from('price_list_versions').insert({
         version_label:'V'+new Date().toISOString().replace(/[-:.TZ]/g,'').slice(0,14),
-        department,source_file:sourceFile||allFileRefs,row_count:rows.length,published_by:currentUser.id
+        department:databaseDepartment,source_file:sourceFile||allFileRefs,row_count:rows.length,published_by:currentUser.id
       }).select().single());
       const batch=await call(db().from('price_list_import_batches').insert({
-        department,version_label:version.version_label,source_file:(sourceFile||'')+' | '+allFileRefs,
+        department:databaseDepartment,version_label:version.version_label,source_file:(sourceFile||'')+' | '+allFileRefs,
         status:'published',total_rows:incoming.length,valid_rows:dReport.added+dReport.updated,duplicate_rows:dReport.skipped,error_rows:0,
         uploaded_by:currentUser.id,reviewed_by:currentUser.id,reviewed_at:new Date().toISOString(),
         published_version_id:version.id,review_note:'Incremental publish. Added '+dReport.added+', updated '+dReport.updated+', skipped '+dReport.skipped+'.'
@@ -546,18 +547,11 @@
         return !old||signature({ex_showroom:old.ex_showroom,rto:old.rto,other_data:old.other_data||{}})!==signature({ex_showroom:row.exShowroom,rto:row.rto,other_data:row});
       });
       for(let i=0;i<importRows.length;i+=500){
-        const items=importRows.slice(i,i+500).map((row,j)=>({
-          batch_id:batch.id,row_number:i+j+1,vehicle:row.vehicle,variant:row.variant||'',colour:row.colour||'',
-          ex_showroom:Number(row.exShowroom||0),rto:Number(row.rto||0),source_payload:{...row,department}
-        }));
+        const items=importRows.slice(i,i+500).map((row,j)=>({batch_id:batch.id,row_number:i+j+1,vehicle:row.vehicle,variant:row.variant||'',colour:row.colour||'',ex_showroom:Number(row.exShowroom||0),rto:Number(row.rto||0),source_payload:{...row,department:databaseDepartment}}));
         await call(db().from('price_list_import_items').insert(items));
       }
       for(let i=0;i<rows.length;i+=500){
-        const payload=rows.slice(i,i+500).map(row=>({
-          version_id:version.id,department,vehicle:row.vehicle,variant:row.variant||'',colour:row.colour||'',
-          ex_showroom:Number(row.exShowroom!=null?row.exShowroom:row.ex_showroom||0),rto:Number(row.rto||0),
-          other_data:{...(row.other_data||row),department}
-        }));
+        const payload=rows.slice(i,i+500).map(row=>({version_id:version.id,department:databaseDepartment,vehicle:row.vehicle,variant:row.variant||'',colour:row.colour||'',ex_showroom:Number(row.exShowroom!=null?row.exShowroom:row.ex_showroom||0),rto:Number(row.rto||0),other_data:{...(row.other_data||row),department:databaseDepartment}}));
         await call(db().from('price_list_items').insert(payload));
       }
     }
