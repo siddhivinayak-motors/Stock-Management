@@ -2770,10 +2770,7 @@ async function appBackup(){
   toast('Excel ZIP backup downloaded: '+(result.fileCount||0)+' files, '+(result.totalRows||0)+' records.');
  }catch(e){console.error(e);toast(e.message||'Backup download failed.');}
 }
-async function appRestore(){
- if(!window.SVMBackend?.has?.('backup_restore','restore')){toast('Restore is available only to the active Super Admin.');return;}
- toast('Database Restore is locked until transaction-safe restore validation is enabled. No data was changed.');
-}
+
 // Map the existing department hold links to one shared central register and make price list link live.
 holdRender();plRender();
 
@@ -3097,6 +3094,6 @@ quoteDiscounts.addEventListener('change',calc);
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1"></script>
-<script src="./backend/supabase-runtime.js?v=zip-excel-restore-20261212-v1"></script>
+<script src="./backend/supabase-runtime.js?v=zip-excel-restore-20261212-v2"></script>
 <script src="./backend/price-list-module.js?v=price-list-whole-rupees-20261212"></script>
 </body></html>
