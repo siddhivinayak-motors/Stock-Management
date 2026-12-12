@@ -184,6 +184,7 @@ BEGIN
       amount_words=coalesce(p_quote->>'amountWords',''),
       terms=coalesce(p_quote->'terms','[]'::jsonb),
       bank_details=coalesce(p_quote->'bank','{}'::jsonb),
+      sales_person=v_assigned_name,
       created_by=v_assigned_user, created_by_name=v_assigned_name,
       status='Approved', approved_by=NULL, approved_at=NULL,
       updated_by=v_user, updated_at=now()
