@@ -2099,7 +2099,23 @@ td,.data-table td{font-size:13px;line-height:1.45}
   <div class="form-grid" style="grid-template-columns:minmax(220px,360px) auto;align-items:end"><label class="field">Mobile / Customer Name / Quotation Number<input id="otfPhoneSearch" type="search" autocomplete="off" placeholder="Enter mobile, customer name or quotation number"></label><div><button class="btn primary" type="button" id="otfSearchQuotes">Search Quotations</button></div></div><div id="otfQuoteResults" style="margin-top:12px"></div><div id="otfSelectedQuote" class="notice" hidden style="margin-top:12px"></div>
  </div></div>
  <div class="card"><div class="card-head"><div><div class="card-title">02 · Select Vehicle</div><div class="card-desc">Choose a matching vehicle from this department's Stock Register. For an outside vehicle, select Add New Vehicle — Outside Dealership.</div></div></div><div class="card-body">
-  <div class="form-grid" style="grid-template-columns:minmax(220px,360px) auto;align-items:end"><label class="field">Chassis Number<input id="otfChassisInput" autocomplete="off" placeholder="Auto-filled from stock or enter outside chassis (optional)"></label><div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><button class="btn" type="button" id="otfImportStock">Select from Stock Register</button><button class="btn primary" type="button" id="otfAddExternalVehicle">Add New Vehicle — Outside Dealership</button></div></div><div id="otfVehicleVerified" class="notice" hidden style="margin-top:12px"></div>
+  <div class="form-grid" style="grid-template-columns:minmax(220px,360px) auto;align-items:end"><label class="field">Chassis Number<input id="otfChassisInput" autocomplete="off" placeholder="Auto-filled from stock or enter outside chassis (optional)"></label><div style="display:flex;gap:8px;align-items:end;flex-wrap:wrap"><button class="btn" type="button" id="otfImportStock">Select from Stock Register</button><button class="btn primary" type="button" id="otfAddExternalVehicle">Add New Vehicle — Outside Dealership</button></div></div><div id="otfExternalVehicleForm" class="card" hidden style="margin-top:14px;border:1px solid #f2c6c8">
+  <div class="card-head"><div><div class="card-title">Outside Dealership Vehicle Details</div><div class="card-desc">This vehicle will be saved only in the OTF / Order Form, not in Stock Register. Chassis may be temporary or left blank.</div></div></div>
+  <div class="card-body">
+   <div class="form-grid">
+    <label class="field">Department<input id="otfExternalDepartment" readonly></label>
+    <label class="field">Model<input id="otfExternalModel" readonly></label>
+    <label class="field">Variant<input id="otfExternalVariant" readonly></label>
+    <label class="field">Chassis Number (Temporary / Actual)<input id="otfExternalChassis" autocomplete="off" placeholder="Enter temporary / actual chassis, or leave blank"></label>
+    <label class="field">Engine Number<input id="otfExternalEngine" autocomplete="off" placeholder="If available"></label>
+    <label class="field">Colour<input id="otfExternalColour" autocomplete="off" placeholder="Vehicle colour"></label>
+    <label class="field">Manufacturing Year<input id="otfExternalYear" inputmode="numeric" placeholder="YYYY"></label>
+    <label class="field">Seating<input id="otfExternalSeating" placeholder="If applicable"></label>
+   </div>
+   <div style="display:flex;gap:8px;justify-content:flex-end;margin-top:14px"><button class="btn" type="button" id="otfExternalCancel">Cancel</button><button class="btn primary" type="button" id="otfExternalSubmit">Use Vehicle in OTF</button></div>
+  </div>
+ </div>
+ <div id="otfVehicleVerified" class="notice" hidden style="margin-top:12px"></div>
  </div></div>
  <div class="card"><div class="card-head"><div><div class="card-title">03 · Customer &amp; Order Booking Details</div><div class="card-desc">Quotation and stock details are auto-filled. Enter additional customer KYC and booking information.</div></div></div><div class="card-body">
   <div class="form-grid">
