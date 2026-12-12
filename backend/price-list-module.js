@@ -7,7 +7,7 @@
  var clean=function(v){return String(v==null?'':v).replace(/\u00a0/g,' ').replace(/\s+/g,' ').trim()};
  var norm=function(v){return clean(v).toLowerCase().replace(/[^a-z0-9]/g,'')};
  if(!document.getElementById('plStockDotStyles')){var st=document.createElement('style');st.id='plStockDotStyles';st.textContent='.pl-stock-dot{display:inline-block;width:8px;height:8px;border-radius:50%;background:#16a34a;margin-right:7px;vertical-align:middle;box-shadow:0 0 0 3px rgba(22,163,74,.12)}';document.head.appendChild(st)}
- var num=function(v){if(typeof v==='number'&&isFinite(v))return v;var t=clean(v).replace(/[₹,\s]/g,'');if(!t||!/^[-+]?\d*\.?\d+$/.test(t))return null;var n=Number(t);return isFinite(n)?n:null};
+ var num=function(v){if(typeof v==='number'&&isFinite(v))return Math.round(v);var t=clean(v).replace(/[₹,\s]/g,'');if(!t||!/^[-+]?\d*\.?\d+$/.test(t))return null;var n=Number(t);return isFinite(n)?Math.round(n):null};
  function modelKey(value){
   var s=clean(value).toUpperCase().replace(/[^A-Z0-9]+/g,' ').trim();
   if(s.indexOf('XUV3XO EV')>=0||s.indexOf('XUV 3XO EV')>=0)return 'XUV 3XO EV';
@@ -143,7 +143,7 @@
    if(department==='Commercial'&&!wb.SheetNames.some(function(n){return norm(n)==='cv'}))throw new Error('Commercial workbook must contain a worksheet named CV.');
    for(var s=0;s<wb.SheetNames.length;s++){
     var name=wb.SheetNames[s];if(department==='Commercial'&&norm(name)!=='cv')continue;
-    var matrix=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:true});
+    var matrix=XLSX.utils.sheet_to_json(wb.Sheets[name],{header:1,defval:'',raw:false});
     var parsed=department==='Commercial'?parseCommercialSheet(matrix,file.name,name):parseSheet(matrix,file.name,name,[]);
     sheets++;
     if(parsed.items.length){parsed.items.forEach(function(x){x.department=department;});all=all.concat(parsed.items);fileRows+=parsed.items.length;}
