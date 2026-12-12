@@ -2385,6 +2385,11 @@
     if(!['Personal','EV','Commercial','LMM'].includes(department))return;
     if(!has('otf_management','view')){notify('Quotation / OTF permission required.');return;}
     if(!allowedDepartmentList().includes(department)){notify('You do not have access to '+department+'.');return;}
+    // Switching departments must always start a fresh OTF draft. This also
+    // prevents an abandoned edit in Personal from being submitted against Commercial.
+    otfEditingId=null;
+    if($('otfSaveOrder'))$('otfSaveOrder').textContent='Save OTF Order Book';
+    if($('otfSavePrintOrder'))$('otfSavePrintOrder').textContent='Save & Print A4';
     otfDepartment=department;otfResetSelection();otfMatches=[];
     if($('otfPageTitle'))$('otfPageTitle').textContent=department+' — OTF Order Book';
     if($('otfPhoneSearch'))$('otfPhoneSearch').value='';
