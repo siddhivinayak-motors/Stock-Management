@@ -318,7 +318,7 @@
           const row=matches[Number(button.dataset.quotePriceIndex)];if(!row)return;
           if(typeof window.setQuotationDepartment==='function')window.setQuotationDepartment(row.department);
           await refreshQuotationSalesConsultants(row.department);
-          model.value=row.vehicle||'';lastModelValue=model.value;variant.value=row.variant||'';colour.value=row.colour||'';
+          model.value=row.vehicle||'';lastModelValue=model.value;variant.value=row.variant||(String(row.department||activeDept).toUpperCase()==='COMMERCIAL'?'As per Price List':'');colour.value=row.colour||'';
           if($('qCarDesc'))$('qCarDesc').value='';
           hide();
           if(typeof window.quoteApplyPriceList==='function')window.quoteApplyPriceList(row);else if(typeof quoteAutoFillPrice==='function')quoteAutoFillPrice();
