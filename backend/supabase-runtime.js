@@ -97,6 +97,9 @@
   const $ = id => document.getElementById(id);
   const notify = msg => { if (typeof window.toast === 'function') window.toast(msg); else console.info(msg); };
   const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  // App uses LMM; legacy quotation, OTF, hold and price-list tables store LLM.
+  const toDatabaseDepartment = department => String(department||'').trim().toUpperCase()==='LMM'?'LLM':department;
+  const toAppDepartment = department => String(department||'').trim().toUpperCase()==='LLM'?'LMM':department;
 
   const QUOTE_COMPANY_DEFAULTS = {
     pan:'AAMCS1007J',gstin:'24AAMCS1007J1ZI',
