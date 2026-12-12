@@ -2526,6 +2526,9 @@
   async function submitOtfExternalVehicle(){
     if(!otfSelectedQuote)throw new Error('Select a quotation first.');
     const value=id=>String($(id)?.value||'').trim();
+    const model=value('otfExternalModel');
+    const variant=value('otfExternalVariant');
+    if(!model)throw new Error('Enter the vehicle Model.');
     const chassis=value('otfExternalChassis').toUpperCase().replace(/\\s+/g,'');
     const engine=value('otfExternalEngine').toUpperCase();
     const year=value('otfExternalYear');
@@ -2539,7 +2542,7 @@
       if(duplicate)throw new Error('This chassis already has an active OTF booking '+duplicate.order_number+'. A second active OTF cannot be created.');
     }
     otfImportedVehicleId=null;
-    otfVerifiedVehicle={id:null,department:otfDepartment,chassis_number:chassis||null,engine_number:engine||null,model:value('otfExternalModel')||otfSelectedQuote.model,variant:value('otfExternalVariant')||otfSelectedQuote.variant,colour:value('otfExternalColour')||null,seating:value('otfExternalSeating')||null,status:'External',stage:'Outside Dealership',manufacturing_year:year?Number(year):null,external:true,source:'OUTSIDE DEALERSHIP'};
+    otfVerifiedVehicle={id:null,department:otfDepartment,chassis_number:chassis||null,engine_number:engine||null,model:model,variant:variant,colour:value('otfExternalColour')||null,seating:value('otfExternalSeating')||null,status:'External',stage:'Outside Dealership',manufacturing_year:year?Number(year):null,external:true,source:'OUTSIDE DEALERSHIP'};
     if($('otfChassisInput'))$('otfChassisInput').value=chassis;
     const box=$('otfVehicleVerified');
     if(box){box.hidden=false;box.innerHTML='<b>OUTSIDE DEALERSHIP · OTF ONLY</b><div style="margin-top:5px">'+esc(otfVerifiedVehicle.model)+' / '+esc(otfVerifiedVehicle.variant||'')+' · Chassis: '+esc(chassis||'Pending')+' · Engine: '+esc(engine||'Pending')+' · Colour: '+esc(otfVerifiedVehicle.colour||'Pending')+'</div><small>This vehicle is not saved in Stock Register. Details can be edited from OTF Management.</small>';}
