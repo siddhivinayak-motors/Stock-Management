@@ -2830,13 +2830,23 @@ th{background:#f0f2f4;font-weight:700}
       headers:{'Authorization':'Bearer '+sessionData.session.access_token,'apikey':SUPABASE_KEY,'Content-Type':'application/json'},
       body:'{}'
     });
+    const contentType=String(response.headers.get('content-type')||'').toLowerCase();
     if(!response.ok){
       let message='Excel ZIP backup failed.';
       try{const detail=await response.json();if(detail?.error)message=detail.error;}catch(_e){}
       throw new Error(message);
     }
+    if(!contentType.includes('application/zip')){
+      let detail='';
+      try{detail=(await response.clone().text()).slice(0,500);}catch(_e){}
+      throw new Error('Server did not return a ZIP file. JSON/other formats are blocked. Please refresh the app and try again. '+detail);
+    }
     const blob=await response.blob();
     if(!blob.size)throw new Error('The backup service returned an empty ZIP file.');
+    const signature=new Uint8Array(await blob.slice(0,4).arrayBuffer());
+    if(signature[0]!==0x50||signature[1]!==0x4b||!([0x03,0x05,0x07].includes(signature[2]))||!([0x04,0x06,0x08].includes(signature[3]))){
+      throw new Error('Downloaded content is not a valid ZIP archive. No file was saved.');
+    }
     const disposition=response.headers.get('content-disposition')||'';
     const match=disposition.match(/filename="?([^";]+)"?/i);
     const filename=match?.[1]||('Siddhivinayak_Full_Backup_'+new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'.zip');
