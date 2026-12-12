@@ -244,7 +244,7 @@
    showPreview(pending.rows);
    if($('plDepartmentUploadPanel'))$('plDepartmentUploadPanel').style.display='none';
    status(department+' upload preview ready. Review the rows before publishing.');
-  }catch(e){pending=null;$('plUploadPreview').style.display='none';status(e.message||String(e),true);}
+  }catch(e){pending=null;$('plUploadPreview').style.display='none';if(input)input.value='';status(e.message||String(e),true);}
   finally{if(btn){btn.disabled=false;btn.textContent='＋  Upload Price List';}}
  }
  async function publish(){
@@ -253,7 +253,7 @@
   if(!api.has('price_list_management','create')){status('You do not have permission to upload price lists.',true);return}
   var groups={};pending.rows.forEach(function(x){(groups[x.department]||(groups[x.department]=[])).push(x)});if(btn){btn.disabled=true;btn.textContent='Saving…'}
   try{var uploadedDepartment=pending.department;var report=await api.publishPriceList(groups,pending.files.join('; '),pending.fileObjects,pending.duplicatesSkipped||0);pending=null;$('plUploadPreview').style.display='none';var usedInput=$('plDeptFile'+uploadedDepartment);if(usedInput)usedInput.value='';await refresh();var summary='Added '+report.added+' · Updated '+report.updated+' · Skipped '+report.skipped+' duplicate(s)';if($('plUploadReport')){$('plUploadReport').style.display='block';$('plUploadReport').textContent=summary+' · Current published total '+report.total+' variants.';}status(report.added+report.updated?'Price list updated. '+summary+'.':'No new entries found. '+summary+'.');}
-  catch(e){status(e.message||String(e),true)}finally{if(btn){btn.disabled=false;btn.textContent='Save Price Lists'}}
+  catch(e){status(e.message||String(e),true)}finally{if(btn){btn.disabled=false;btn.textContent='＋  Upload Price List'}}
  }
  function mountDepartmentUploadControls(){
   var page=$('view-price-list'),head=page&&page.querySelector('.page-head'),button=$('plUploadButton');
