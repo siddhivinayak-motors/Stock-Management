@@ -2459,8 +2459,8 @@ const demoQuotes=[];
 let quoteRecords;
 try{quoteRecords=JSON.parse(localStorage.getItem(quoteStoreKey)||'null')||demoQuotes.map(x=>({...x}));}catch(e){quoteRecords=demoQuotes.map(x=>({...x}));}
 function money(n){return '₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}
-function nextQuoteNumber(){const customer=String(document.getElementById('qCustomer')?.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('en-IN');return (customer||'CUSTOMER NAME')+' - SVM AUTO'}
-function updateQuoteNumber(){const el=document.getElementById('quoteNumber');if(!el)return;const customer=String(document.getElementById('qCustomer')?.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('en-IN');const editing=document.querySelector('#view-quotation .card-head .pill')?.textContent?.trim()==='EDIT MODE';if(editing){const serial=String(el.textContent||'').match(/SVM\d+$/i)?.[0];if(serial&&customer)el.textContent=customer+' - '+serial.toUpperCase();return;}if(el.dataset.saved==='true')return;el.textContent=(customer||'CUSTOMER NAME')+' - SVM AUTO'}
+function nextQuoteNumber(){const customer=String(document.getElementById('qCustomer')?.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('en-IN');const dept=String(currentQuoteDepartment||'Personal').trim().toUpperCase();const prefix=({PERSONAL:'PV',PV:'PV',EV:'EV',COMMERCIAL:'CV',CV:'CV',LMM:'LMM',LLM:'LMM'})[dept]||'PV';const d=new Date();const date=String(d.getDate()).padStart(2,'0')+String(d.getMonth()+1).padStart(2,'0')+String(d.getFullYear()).slice(-2);return (customer||'CUSTOMER NAME')+' - '+prefix+'-'+date+'-AUTO'}
+function updateQuoteNumber(){const el=document.getElementById('quoteNumber');if(!el)return;const customer=String(document.getElementById('qCustomer')?.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('en-IN');const editing=document.querySelector('#view-quotation .card-head .pill')?.textContent?.trim()==='EDIT MODE';if(editing){const serial=String(el.textContent||'').match(/(?:PV|EV|CV|LMM)-\d{6}-\d{4}$/i)?.[0];if(serial&&customer)el.textContent=customer+' - '+serial.toUpperCase();return;}if(el.dataset.saved==='true')return;el.textContent=nextQuoteNumber()}
 function isDiscountChargeRow(r){
  const name=(r?.querySelector('.q-charge-name')?.textContent||r?.querySelector('.q-charge-name')?.value||r?.querySelector('select')?.value||r?.querySelector('.q-charge-editable')?.value||r?.querySelector('.amount')?.dataset?.charge||'').trim();
  return !!r?.classList?.contains('discount-charge') || /\\bdiscount\\b|\\bless\\b/i.test(name);
@@ -3054,6 +3054,6 @@ quoteDiscounts.addEventListener('change',calc);
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1"></script>
-<script src="./backend/supabase-runtime.js?v=department-access-audit-20261212b"></script>
-<script src="./backend/price-list-module.js?v=department-access-audit-20261212b"></script>
+<script src="./backend/supabase-runtime.js?v=quotation-department-serial-20261212"></script>
+<script src="./backend/price-list-module.js?v=quotation-department-serial-20261212"></script>
 </body></html>
