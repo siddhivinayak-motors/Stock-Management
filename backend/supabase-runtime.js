@@ -787,14 +787,29 @@
       const part=await call(query.order('created_at',{ascending:false}).range(from,from+chunk-1));
       out.push(...part);if(part.length<chunk)break;from+=chunk;
     }
-    return out;
+    // Attach OTF numbers only when the signed-in user already has OTF view access.
+    // The OTF query remains department-scoped and is additionally protected by Supabase RLS.
+    if(has('otf_management','view')){
+      try{
+        const otfRows=await call(db().from('otf_order_books').select('quotation_id,order_number').eq('department',toDatabaseDepartment(department)).not('quotation_id','is',null).limit(5000));
+        const otfByQuotation=new Map();
+        (otfRows||[]).forEach(row=>{
+          if(!row.quotation_id||!row.order_number)return;
+          const key=String(row.quotation_id);
+          if(!otfByQuotation.has(key))otfByQuotation.set(key,[]);
+          otfByQuotation.get(key).push(String(row.order_number));
+        });
+        return out.map(row=>({...row,otf_numbers:otfByQuotation.get(String(row.id))||[]}));
+      }catch(error){console.warn('Quotation OTF search data could not be loaded:',error);}
+    }
+    return out.map(row=>({...row,otf_numbers:[]}));
   }
 
 
   // --- Bind the existing screens and controls to persistent Supabase records ---
   const moduleEnum = (label) => MODULES[label] || label;
   const toQuoteView = (row) => ({
-    id:row.id,no:row.quote_number,department:toAppDepartment(row.department),customer:row.customer_name,phone:row.phone||'',creatorCity:row.creator_city||'',
+    id:row.id,no:row.quote_number,department:toAppDepartment(row.department),customer:row.customer_name,phone:row.phone||'',otfNumbers:Array.isArray(row.otf_numbers)?row.otf_numbers:[],creatorCity:row.creator_city||'',
     address:row.address||'',customerGstin:row.customer_gstin||'',salesMobile:row.sales_mobile||'',vehicleNos:String(row.vehicle_count??1),hypo:row.hypo||'',
     model:row.model||'',variant:row.variant||'',colour:row.colour||'',
     vehicle:[row.model,row.variant].filter(Boolean).join(' · '),createdAt:row.created_at||null,
@@ -839,7 +854,11 @@
         $('quotationCityFilter').value=quotationCityFilter;
       }else if(wrap){wrap.remove();quotationCityFilter='All';}
     }
-    const visibleQuotes=(quoteRecords||[]).map((q,i)=>({q,i})).filter(({q})=>!canUseQuotationCityFilter()||quotationCityFilter==='All'||String(q.creatorCity||'').trim().toLowerCase()===quotationCityFilter.toLowerCase());
+    const searchTerm=String($('quotationRegisterSearch')?.value||'').trim().toLowerCase();
+    const visibleQuotes=(quoteRecords||[]).map((q,i)=>({q,i})).filter(({q})=>
+      (!canUseQuotationCityFilter()||quotationCityFilter==='All'||String(q.creatorCity||'').trim().toLowerCase()===quotationCityFilter.toLowerCase())&&
+      (!searchTerm||[q.customer,q.phone,q.no,...(q.otfNumbers||[])].some(value=>String(value||'').toLowerCase().includes(searchTerm)))
+    );
     body.innerHTML=visibleQuotes.map(({q,i})=>{
       const approval='';
       const manage=(canDelete?'<button class="btn small danger" onclick="deleteSavedQuote('+i+')">Delete</button>':'')+(canEdit?'<button class="btn small" onclick="editSavedQuote('+i+')">Edit</button>':'');
@@ -847,7 +866,7 @@
       const createdAt=q.createdAt?new Date(q.createdAt):null;
       const dateTimeLabel=createdAt&&!Number.isNaN(createdAt.getTime())?createdAt.toLocaleString('en-IN',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'}):'—';
       return '<tr><td class="strong" data-label="Quotation No.">'+esc(q.no)+'</td><td data-label="Customer">'+esc(q.customer)+'</td><td class="qm-mobile" data-label="Mobile No.">'+esc(q.phone||'—')+'</td><td class="qm-vehicle" data-label="Vehicle">'+esc(q.vehicle)+'</td><td class="qm-date" data-label="Date & Time" title="'+esc(q.createdAt||'')+'">'+esc(dateTimeLabel)+'</td><td class="qm-department" data-label="Department">'+esc(q.department||'')+'</td><td data-label="Created By">'+esc(q.by)+'</td><td class="qm-discount" data-label="Discount">'+money(q.discount||0)+'</td><td class="qm-grand" data-label="Grand Total">'+money(q.total)+'</td><td data-label="Status"><span class="pill '+statusClass+'">ACTIVE</span></td><td data-label="Print Count"><b>'+Number(q.prints||0)+'</b></td><td data-label="Action"><div class="qm-action"><button class="btn small" onclick="printSavedQuote('+i+')">Print</button>'+manage+approval+'</div></td></tr>';
-    }).join('')||'<tr><td colspan="12" class="empty">No quotations found for the selected city.</td></tr>';
+    }).join('')||'<tr><td colspan="12" class="empty">'+(searchTerm?'No quotations match your search.':'No quotations found for the selected city.')+'</td></tr>';
     $('qmTotal').textContent=visibleQuotes.length;
     $('qmPending').textContent='0';
     $('qmApproved').textContent=visibleQuotes.length;
