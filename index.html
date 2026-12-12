@@ -2785,11 +2785,11 @@ function numberWordsIndian(n){
 function calc(){
  let subtotal=0,discount=0;
  charges.querySelectorAll('.charge-row').forEach(r=>{
-  const val=Math.max(0,Number(r.querySelector('.amount')?.value)||0);
+  const val=Math.max(0,Math.round(Number(r.querySelector('.amount')?.value)||0));
   subtotal+=val;
  });
  quoteDiscounts.querySelectorAll('.charge-row').forEach(r=>{
-  const val=Math.max(0,Number(r.querySelector('.amount')?.value)||0);
+  const val=Math.max(0,Math.round(Number(r.querySelector('.amount')?.value)||0));
   discount+=val;
  });
  const total=Math.max(0,subtotal-discount);
@@ -3052,6 +3052,7 @@ if(quoteCustomerInput)quoteCustomerInput.addEventListener('input',()=>{const num
 updateQuoteNumber();
 document.getElementById('charges').addEventListener('input',calc);
 document.getElementById('charges').addEventListener('change',calc);
+[charges,quoteDiscounts].forEach(container=>container.addEventListener('blur',event=>{const input=event.target.closest('.amount');if(!input||input.value.trim()==='')return;const value=Number(input.value);if(Number.isFinite(value))input.value=Math.max(0,Math.round(value)).toFixed(2);calc();},true));
 quoteDiscounts.addEventListener('input',calc);
 quoteDiscounts.addEventListener('change',calc);
 
