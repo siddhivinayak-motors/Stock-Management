@@ -1811,6 +1811,8 @@
     rows=rows.filter(p=>p.user_id===currentUser?.id||canManageEmployeeTarget(p));
     const designationFilter=section.querySelector('#svEmployeeDesignationFilter')?.value||'';
     const cityFilter=section.querySelector('#svEmployeeCityFilter')?.value||'';
+    const searchTerm=String(section.querySelector('#svEmployeeSearch')?.value||'').trim().toLowerCase();
+    const searchDigits=searchTerm.replace(/\\D/g,'');
     if(String(currentProfile?.designation||'').trim()==='Manager'){
       const managerDepartments=new Set(allowedDepartmentList().map(x=>String(x).toLowerCase()));
       const managerCity=String(currentProfile?.city||'').trim().toLowerCase();
@@ -1832,6 +1834,12 @@
     });
     if(designationFilter)rows=rows.filter(p=>(p.is_super_admin?'Super Admin':(p.designation||''))===designationFilter);
     if(cityFilter)rows=rows.filter(p=>p.city===cityFilter);
+    if(searchTerm)rows=rows.filter(p=>{
+      const name=String(p.full_name||'').toLowerCase();
+      const phone=String(p.phone||'').toLowerCase();
+      const phoneDigits=phone.replace(/\\D/g,'');
+      return name.includes(searchTerm)||phone.includes(searchTerm)||(searchDigits&&phoneDigits.includes(searchDigits));
+    });
     const cards=section.querySelectorAll('.stat-grid .stat-value');
     if(cards[0])cards[0].textContent=rows.length;
     if(cards[1])cards[1].textContent=rows.filter(p=>p.status==='active').length;
