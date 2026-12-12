@@ -2426,17 +2426,21 @@
     otfSetStatus('Select a quotation and verify the chassis number before saving.');
 
   };
+
   async function searchOtfQuotes(){
     if(!has('otf_management','view'))throw new Error('Quotation view permission required.');
-    const phone=otfDigits(otfValue('otfPhoneSearch'));
-    if(phone.length!==10)throw new Error('Enter a valid 10-digit mobile number.');
+    const term=otfValue('otfPhoneSearch');
+    if(term.length<2)throw new Error('Enter at least 2 characters of mobile number, customer name or quotation number.');
     otfResetSelection();if($('otfChassisInput'))$('otfChassisInput').value='';
-    const phoneVariants=[phone,'+91'+phone,'91'+phone,'0'+phone];
-    const rows=await call(db().from('quotations').select('*,quotation_items(*)').eq('department',toDatabaseDepartment(otfDepartment)).in('phone',phoneVariants).order('created_at',{ascending:false}).limit(100));
-    otfMatches=rows.filter(q=>otfDigits(q.phone)===phone);
+    const safe=term.replace(/[\\%_]/g,'\\$&').replace(/[(),]/g,' ').trim();
+    const rows=await call(db().from('quotations').select('*,quotation_items(*)')
+      .eq('department',toDatabaseDepartment(otfDepartment))
+      .or('customer_name.ilike.%'+safe+'%,quote_number.ilike.%'+safe+'%,phone.ilike.%'+safe+'%')
+      .order('created_at',{ascending:false}).limit(100));
+    const seen=new Set();otfMatches=rows.filter(q=>{if(!q?.id||seen.has(q.id))return false;seen.add(q.id);return true;});
     const box=$('otfQuoteResults');
-    if(!otfMatches.length){box.innerHTML='<div class="empty">No quotations found for this mobile number in '+esc(otfDepartment)+'.</div>';return;}
-    box.innerHTML='<div class="card-desc" style="margin:8px 0">Found '+otfMatches.length+' quotation(s). Select the exact quotation for this booking.</div><div style="display:grid;gap:8px">'+otfMatches.map((q,i)=>'<button type="button" class="btn" data-otf-quote-index="'+i+'" style="display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;flex-wrap:wrap"><span><b>'+esc(q.quote_number)+'</b> · '+esc(q.customer_name)+' · '+esc([q.model,q.variant].filter(Boolean).join(' / '))+'</span><b>'+otfMoney(otfQuotationAmounts(q).total)+'</b></button>').join('')+'</div>';
+    if(!otfMatches.length){box.innerHTML='<div class="empty">No quotations found for “'+esc(term)+'” in '+esc(otfDepartment)+'. Search by mobile number, customer name or quotation number.</div>';return;}
+    box.innerHTML='<div class="card-desc" style="margin:8px 0">Found '+otfMatches.length+' quotation(s). Select the exact quotation for this booking.</div><div style="display:grid;gap:8px">'+otfMatches.map((q,i)=>'<button type="button" class="btn" data-otf-quote-index="'+i+'" style="display:flex;justify-content:space-between;align-items:center;gap:12px;text-align:left;flex-wrap:wrap"><span><b>'+esc(q.quote_number)+'</b> · '+esc(q.customer_name)+' · '+esc(q.phone||'Mobile not recorded')+' · '+esc([q.model,q.variant].filter(Boolean).join(' / '))+'</span><b>'+otfMoney(otfQuotationAmounts(q).total)+'</b></button>').join('')+'</div>';
     box.querySelectorAll('[data-otf-quote-index]').forEach(btn=>btn.addEventListener('click',()=>selectOtfQuote(Number(btn.dataset.otfQuoteIndex))));
   }
   function otfEnsureSuggestionUi(){
@@ -2445,6 +2449,23 @@
     if(!box){box=document.createElement('div');box.id='otfChassisSuggestions';box.className='q-stock-suggestions';box.hidden=true;input.closest('.form-grid')?.insertAdjacentElement('afterend',box);}
     return box;
   }
+  async function activateOtfStockVehicle(row,activeBooking=null){
+    if(!otfSelectedQuote)throw new Error('Select a quotation first.');
+    if(!row?.chassis_number)throw new Error('This Stock Register record has no chassis number. Please correct the stock record first.');
+    if(!activeBooking){
+      const active=await call(db().from('otf_order_books').select('id,order_number,chassis_number,status').in('status',['BOOKED','IN PROCESS','DELIVERED']).limit(5000));
+      activeBooking=active.find(x=>otfNorm(x.chassis_number)===otfNorm(row.chassis_number)&&x.id!==otfEditingId)||null;
+    }
+    otfImportedVehicleId=row.id;otfVerifiedVehicle={...row,activeOtfBooking:activeBooking,external:false};
+    if($('otfChassisInput'))$('otfChassisInput').value=row.chassis_number;
+    if($('otfVehicleVerified')){
+      $('otfVehicleVerified').hidden=false;
+      $('otfVehicleVerified').innerHTML='<b style="display:block;margin-bottom:8px">SELECTED FROM LIVE STOCK REGISTER</b><div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:7px 14px"><span><b>Model:</b> '+esc(row.model||'Not recorded')+'</span><span><b>Variant:</b> '+esc(row.variant||'Not recorded')+'</span><span><b>Seating:</b> '+esc(row.seating||'Not recorded')+'</span><span><b>Colour:</b> '+esc(row.colour||'Not recorded')+'</span><span><b>Manufacturing Year:</b> '+esc(row.mfg_year_label||row.manufacturing_year||'Not recorded')+'</span><span><b>Stock Location:</b> '+esc(row.place||'Not recorded')+'</span><span><b>Chassis Number:</b> '+esc(row.chassis_number)+'</span><span><b>Engine Number:</b> '+esc(row.engine_number||'Not recorded')+'</span><span><b>Stock Status:</b> '+esc(row.status||'Not recorded')+'</span><span><b>Stock Stage:</b> '+esc(row.stage||'Not recorded')+'</span></div>'+(activeBooking?'<div style="margin-top:8px;color:#b4232c;font-weight:700">ALREADY OTF: '+esc(activeBooking.order_number)+' ('+esc(activeBooking.status)+'). Duplicate active booking will be blocked.</div>':'');
+    }
+    if($('otfPrintPreview'))$('otfPrintPreview').disabled=false;
+    const box=$('otfChassisSuggestions');if(box)box.hidden=true;
+    otfSetStatus(activeBooking?'Stock details loaded. Existing OTF found; duplicate active booking will be prevented.':'Vehicle details automatically loaded from Stock Register.');
+  }
   async function loadOtfChassisSuggestions(){
     const box=otfEnsureSuggestionUi();if(!box||!otfSelectedQuote)return;
     box.hidden=false;box.innerHTML='<div class="q-stock-count">Finding matching chassis in '+esc(otfDepartment)+' Stock Register…</div>';
@@ -2452,19 +2473,18 @@
       call(db().from('vehicles').select('id,department,chassis_number,engine_number,model,variant,seating,colour,status,stage,manufacturing_year,mfg_year_label,oem_invoice_date,place').eq('department',otfDepartment).limit(2000)),
       call(db().from('otf_order_books').select('id,order_number,chassis_number,status').in('status',['BOOKED','IN PROCESS','DELIVERED']).limit(5000))
     ]);
-    const booked=new Map(bookings.map(x=>[otfNorm(x.chassis_number),x]));
-    const candidates=stock.filter(v=>otfVehicleCompatibility(v,otfSelectedQuote).ok)
-      .map(v=>({...v,activeOtf:booked.get(otfNorm(v.chassis_number))||null}));
-    if(!candidates.length){box.innerHTML='<div class="q-stock-empty">No matching chassis found for this exact Model + Variant in '+esc(otfDepartment)+' Stock Register. You may enter an external chassis if applicable.</div>';return;}
+    const booked=new Map(bookings.filter(x=>x.chassis_number).map(x=>[otfNorm(x.chassis_number),x]));
+    const candidates=stock.filter(v=>otfVehicleCompatibility(v,otfSelectedQuote).ok).map(v=>({...v,activeOtf:booked.get(otfNorm(v.chassis_number))||null}));
+    if(!candidates.length){box.innerHTML='<div class="q-stock-empty">No matching chassis found for this Model + Variant in '+esc(otfDepartment)+' Stock Register. Use “Add New Vehicle — Outside Dealership” if the vehicle is sourced externally.</div>';return;}
     box.innerHTML='<div class="q-stock-count">'+candidates.length+' matching chassis in Stock Register · '+esc(otfSelectedQuote.model)+' / '+esc(otfSelectedQuote.variant)+'. Previously booked vehicles remain visible.</div>'+candidates.map((v,i)=>'<button type="button" class="q-stock-option" data-otf-stock-index="'+i+'"><span class="q-stock-main"><b>'+esc(v.chassis_number)+'</b><span>'+esc(v.model)+' / '+esc(v.variant)+' · '+esc(v.colour||'Colour not recorded')+'</span></span><span class="q-stock-meta"><b>'+esc(v.activeOtf?'Already OTF · '+v.activeOtf.status:(v.status||'')+' · '+(v.stage||''))+'</b><small>'+esc(v.place||'')+(v.activeOtf?' · '+esc(v.activeOtf.order_number||'Existing OTF'):'')+'</small></span></button>').join('');
-    box.querySelectorAll('[data-otf-stock-index]').forEach(btn=>btn.addEventListener('click',async()=>{const v=candidates[Number(btn.dataset.otfStockIndex)];if(!v)return;$('otfChassisInput').value=v.chassis_number;await verifyOtfChassis();box.hidden=true;}));
+    box.querySelectorAll('[data-otf-stock-index]').forEach(btn=>btn.addEventListener('click',async()=>{const v=candidates[Number(btn.dataset.otfStockIndex)];if(v)try{await activateOtfStockVehicle(v,v.activeOtf);}catch(e){notify(e.message);}}));
   }
   async function openOtfStockPicker(){
     if(!has('otf_management','view'))throw new Error('OTF Stock import permission required.');
     const existing=$('otfStockPicker');if(existing)existing.remove();
     const wrap=document.createElement('div');wrap.id='otfStockPicker';
     wrap.style.cssText='position:fixed;inset:0;z-index:10050;background:rgba(15,23,42,.48);display:flex;align-items:center;justify-content:center;padding:16px';
-    wrap.innerHTML='<section style="width:min(980px,100%);max-height:90vh;overflow:hidden;background:#fff;border-radius:16px;box-shadow:0 22px 70px rgba(15,23,42,.28);display:flex;flex-direction:column"><header style="padding:18px 20px;border-bottom:1px solid #e5eaf0;display:flex;justify-content:space-between;gap:12px;align-items:center"><div><h2 style="margin:0;font-size:19px;color:#1d2733">Import Vehicle from '+esc(otfDepartment)+' Stock</h2><p style="margin:5px 0 0;color:#64748b;font-size:13px">Select the exact vehicle from the live Stock Register, then press Verify Chassis.</p></div><button type="button" class="btn" data-otf-stock-close>Close</button></header><div style="padding:14px 20px;border-bottom:1px solid #e5eaf0"><input id="otfStockPickerSearch" class="field" style="width:100%;min-height:42px" placeholder="Search model, variant, chassis number, colour or engine number"></div><div id="otfStockPickerCount" style="padding:9px 20px;color:#64748b;font-size:12px"></div><div id="otfStockPickerRows" style="overflow:auto;padding:0 20px 18px;display:grid;gap:7px"></div></section>';
+    wrap.innerHTML='<section style="width:min(980px,100%);max-height:90vh;overflow:hidden;background:#fff;border-radius:16px;box-shadow:0 22px 70px rgba(15,23,42,.28);display:flex;flex-direction:column"><header style="padding:18px 20px;border-bottom:1px solid #e5eaf0;display:flex;justify-content:space-between;gap:12px;align-items:center"><div><h2 style="margin:0;font-size:19px;color:#1d2733">Select Vehicle from '+esc(otfDepartment)+' Stock</h2><p style="margin:5px 0 0;color:#64748b;font-size:13px">Select a vehicle to automatically load its chassis and stock details.</p></div><button type="button" class="btn" data-otf-stock-close>Close</button></header><div style="padding:14px 20px;border-bottom:1px solid #e5eaf0"><input id="otfStockPickerSearch" class="field" style="width:100%;min-height:42px" placeholder="Search model, variant, chassis number, colour or engine number"></div><div id="otfStockPickerCount" style="padding:9px 20px;color:#64748b;font-size:12px"></div><div id="otfStockPickerRows" style="overflow:auto;padding:0 20px 18px;display:grid;gap:7px"></div></section>';
     document.body.appendChild(wrap);
     const close=()=>wrap.remove();
     wrap.querySelector('[data-otf-stock-close]').addEventListener('click',close);
@@ -2472,48 +2492,38 @@
     const rowsBox=$('otfStockPickerRows'),count=$('otfStockPickerCount'),search=$('otfStockPickerSearch');
     rowsBox.innerHTML='<div class="notice">Loading live stock records…</div>';
     const [stock,bookings]=await Promise.all([
-      call(db().from('vehicles').select('id,department,chassis_number,engine_number,model,variant,colour,status,stage,manufacturing_year,place').eq('department',otfDepartment).order('model',{ascending:true}).limit(2000)),
+      call(db().from('vehicles').select('id,department,chassis_number,engine_number,model,variant,seating,colour,status,stage,manufacturing_year,mfg_year_label,oem_invoice_date,place').eq('department',otfDepartment).order('model',{ascending:true}).limit(2000)),
       call(db().from('otf_order_books').select('id,order_number,chassis_number,status').in('status',['BOOKED','IN PROCESS','DELIVERED']).limit(5000))
     ]);
-    const booked=new Map(bookings.map(x=>[otfNorm(x.chassis_number),x]));
+    const booked=new Map(bookings.filter(x=>x.chassis_number).map(x=>[otfNorm(x.chassis_number),x]));
     const list=stock.map(v=>({...v,activeOtf:booked.get(otfNorm(v.chassis_number))||null}));
     const render=()=>{
       const term=otfNorm(search.value);
       const filtered=list.filter(v=>!term||[v.model,v.variant,v.chassis_number,v.colour,v.engine_number,v.status,v.stage,v.place].some(x=>otfNorm(x).includes(term)));
       count.textContent=filtered.length+' of '+list.length+' stock vehicles · '+otfDepartment+' Department';
-      rowsBox.innerHTML=filtered.length?filtered.map((v,i)=>'<button type="button" data-otf-import-index="'+list.indexOf(v)+'" style="width:100%;text-align:left;border:1px solid #e1e7ef;background:#fff;border-radius:10px;padding:11px 13px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;cursor:pointer;color:#253140"><span style="display:grid;gap:4px"><b>'+esc(v.model||'Model not recorded')+' · '+esc(v.variant||'Variant not recorded')+'</b><span style="font-size:12px;color:#64748b">Chassis: '+esc(v.chassis_number||'Not recorded')+' · Colour: '+esc(v.colour||'Not recorded')+' · Mfg. Year: '+esc(v.manufacturing_year||'Not recorded')+'</span><small style="color:#64748b">Engine: '+esc(v.engine_number||'Not recorded')+' · '+esc(v.place||'')+'</small></span><span style="font-size:12px;font-weight:700;color:'+(v.activeOtf?'#b4232c':'#16734a')+'">'+esc(v.activeOtf?'Already OTF · '+v.activeOtf.order_number:(v.status||'')+' · '+(v.stage||''))+'</span></button>').join(''):'<div class="notice">No stock vehicles match this search.</div>';
-      rowsBox.querySelectorAll('[data-otf-import-index]').forEach(btn=>btn.addEventListener('click',()=>{
-        const v=list[Number(btn.dataset.otfImportIndex)];if(!v)return;
-        if(!v.chassis_number){notify('This stock record has no chassis number. Please correct the Stock Register record first.');return;}
-        $('otfChassisInput').value=v.chassis_number;
-        otfImportedVehicleId=v.id;
-        otfVerifiedVehicle=null;
-        if($('otfVehicleVerified')){$('otfVehicleVerified').hidden=true;$('otfVehicleVerified').textContent='';}
-        if($('otfPrintPreview'))$('otfPrintPreview').disabled=true;
-        close();
-        otfSetStatus('Imported '+v.model+' / '+(v.variant||'')+' from Stock Register. Press Verify Chassis to load and confirm the vehicle details.');
-        notify('Chassis selected from Stock. Now press Verify Chassis.');
-      }));
+      rowsBox.innerHTML=filtered.length?filtered.map(v=>'<button type="button" data-otf-import-index="'+list.indexOf(v)+'" style="width:100%;text-align:left;border:1px solid #e1e7ef;background:#fff;border-radius:10px;padding:11px 13px;display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;cursor:pointer;color:#253140"><span style="display:grid;gap:4px"><b>'+esc(v.model||'Model not recorded')+' · '+esc(v.variant||'Variant not recorded')+'</b><span style="font-size:12px;color:#64748b">Chassis: '+esc(v.chassis_number||'Not recorded')+' · Colour: '+esc(v.colour||'Not recorded')+' · Mfg. Year: '+esc(v.manufacturing_year||'Not recorded')+'</span><small style="color:#64748b">Engine: '+esc(v.engine_number||'Not recorded')+' · '+esc(v.place||'')+'</small></span><span style="font-size:12px;font-weight:700;color:'+(v.activeOtf?'#b4232c':'#16734a')+'">'+esc(v.activeOtf?'Already OTF · '+v.activeOtf.order_number:(v.status||'')+' · '+(v.stage||''))+'</span></button>').join(''):'<div class="notice">No stock vehicles match this search.</div>';
+      rowsBox.querySelectorAll('[data-otf-import-index]').forEach(btn=>btn.addEventListener('click',async()=>{const v=list[Number(btn.dataset.otfImportIndex)];if(!v)return;try{await activateOtfStockVehicle(v,v.activeOtf);close();}catch(e){notify(e.message);}}));
     };
     search.addEventListener('input',render);render();search.focus();
-  }
-  function otfShowExternalChoice(message){
-    const box=$('otfVehicleVerified');if(!box)return;box.hidden=false;box.innerHTML='';
-    const msg=document.createElement('div');msg.textContent=message+' This chassis is not in '+otfDepartment+' Stock Register.';
-    const btn=document.createElement('button');btn.type='button';btn.className='btn small primary';btn.style.marginTop='9px';btn.textContent='Use as External Vehicle (Not in Stock Register)';btn.addEventListener('click',()=>markOtfExternalVehicle().catch(e=>notify(e.message)));
-    box.append(msg,document.createElement('br'),btn);
   }
   async function markOtfExternalVehicle(){
     if(!otfSelectedQuote)throw new Error('Select a quotation first.');
     const chassis=otfValue('otfChassisInput').toUpperCase().replace(/\\s+/g,'');
-    if(chassis.length<5)throw new Error('Enter the complete chassis number.');
-    const rows=await call(db().from('otf_order_books').select('id,chassis_number,status').in('status',['BOOKED','IN PROCESS','DELIVERED']).limit(5000));
-    if(rows.some(r=>otfNorm(r.chassis_number)===otfNorm(chassis)&&r.id!==otfEditingId))throw new Error('This chassis already has an active OTF booking. A second OTF cannot be created.');
-    otfVerifiedVehicle={id:null,department:otfDepartment,chassis_number:chassis,engine_number:'',model:otfSelectedQuote.model,variant:otfSelectedQuote.variant,colour:'',status:'External',stage:'Not in Stock Register',manufacturing_year:null,external:true};
-    const box=$('otfVehicleVerified');if(box){box.hidden=false;box.textContent='EXTERNAL VEHICLE · '+chassis+' · '+otfSelectedQuote.model+' / '+(otfSelectedQuote.variant||'')+' · Not present in Stock Register.';}
-    if($('otfPrintPreview'))$('otfPrintPreview').disabled=false;otfSetStatus('External vehicle selected. It will not be marked as stock verified.');
+    if(chassis&&chassis.length<5)throw new Error('Enter the complete chassis number, or leave it blank if it is not yet available.');
+    if(chassis){
+      const accessible=allowedDepartmentList();
+      const stockMatches=await call(db().from('vehicles').select('id,department,chassis_number').in('department',accessible).eq('chassis_number',chassis).limit(5));
+      if(stockMatches.length){const row=stockMatches[0];if(row.department!==otfDepartment)throw new Error('This chassis belongs to '+row.department+' Stock Register. Open that department OTF instead.');throw new Error('This chassis is already in your Stock Register. Select it from the Stock Register list instead of marking it as external.');}
+      const active=await call(db().from('otf_order_books').select('id,order_number,chassis_number,status').in('status',['BOOKED','IN PROCESS','DELIVERED']).limit(5000));
+      const duplicate=active.find(x=>otfNorm(x.chassis_number)===otfNorm(chassis)&&x.id!==otfEditingId);
+      if(duplicate)throw new Error('This chassis already has an active OTF booking '+duplicate.order_number+'. A second active OTF cannot be created.');
+    }
+    otfImportedVehicleId=null;
+    otfVerifiedVehicle={id:null,department:otfDepartment,chassis_number:chassis||null,engine_number:'',model:otfSelectedQuote.model,variant:otfSelectedQuote.variant,colour:otfSelectedQuote.colour||'',status:'External',stage:'Outside Dealership',manufacturing_year:null,external:true,source:'OUTSIDE DEALERSHIP'};
+    const box=$('otfVehicleVerified');if(box){box.hidden=false;box.innerHTML='<b>OUTSIDE DEALERSHIP</b><div style="margin-top:5px">External source vehicle · '+esc(otfSelectedQuote.model)+' / '+esc(otfSelectedQuote.variant||'')+' · Chassis: '+esc(chassis||'Pending — can be added later')+'. This vehicle is not part of the Stock Register.</div>';}
+    if($('otfPrintPreview'))$('otfPrintPreview').disabled=false;
+    otfSetStatus(chassis?'External vehicle selected. It will not be added to Stock Register.':'External vehicle selected with chassis pending. Add the chassis number later.');
   }
-
   function selectOtfQuote(index){
     const source=otfMatches[index];if(!source)return;
     const q=otfQuotationAmounts(source);q.amount_words=q.amountWords;
