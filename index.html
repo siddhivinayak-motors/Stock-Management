@@ -2748,8 +2748,8 @@ function stockImportCommit(){
 async function appBackup(){
  try{
   if(!window.SVMBackend?.downloadBackup)throw new Error('Secure backup service is not ready. Please reload the application.');
-  await window.SVMBackend.downloadBackup();
-  toast('Secure database backup downloaded successfully.');
+  const result=await window.SVMBackend.downloadBackup();
+  toast('Excel ZIP backup downloaded: '+(result.fileCount||0)+' files, '+(result.totalRows||0)+' records.');
  }catch(e){console.error(e);toast(e.message||'Backup download failed.');}
 }
 async function appRestore(){
