@@ -292,12 +292,12 @@
       const activeDept=typeof currentQuoteDepartment!=='undefined'?currentQuoteDepartment:'Personal';
       const query=quoteSearchNorm([model.value,variant.value,colour.value].filter(Boolean).join(' '));
       if(!query){hide();return;}
-      box.hidden=false;box.innerHTML='<div class="q-stock-empty">Searching all permitted department Price Lists…</div>';
+      if(!window.SVMBackend?.canAccessDepartment?.(activeDept)){hide();if(typeof notify==='function')notify('You do not have access to the '+activeDept+' department.');return;}
+      box.hidden=false;box.innerHTML='<div class="q-stock-empty">Searching '+esc(activeDept)+' Price List…</div>';
       try{
         if(!window.SVMBackend||typeof window.SVMBackend.loadPriceLists!=='function')throw new Error('Price List service unavailable');
         await window.SVMBackend.loadPriceLists();
-        const departments=['Personal','EV','Commercial','LMM'];
-        const rows=departments.flatMap(dept=>((window.plData&&window.plData[dept])||[]).map(row=>({...row,department:row.department||dept})));
+        const rows=((window.plData&&window.plData[activeDept])||[]).map(row=>({...row,department:row.department||activeDept}));
         const tokens=query.split(/\s+/).filter(Boolean);
         const matches=rows.map(row=>{
           const vehicle=quoteSearchNorm(row.vehicle),variantText=quoteSearchNorm(row.variant),colourText=quoteSearchNorm(row.colour);
@@ -312,8 +312,8 @@
           if(row.department===activeDept)score+=3;
           return {...row,_searchScore:score};
         }).filter(Boolean).sort((a,b)=>b._searchScore-a._searchScore||String(a.vehicle||'').localeCompare(String(b.vehicle||''))||String(a.variant||'').localeCompare(String(b.variant||''))||String(a.colour||'').localeCompare(String(b.colour||'')));
-        if(!matches.length){box.innerHTML='<div class="q-stock-empty">No matching Model / Variant / Colour found in the accessible department Price Lists.</div>';return;}
-        box.innerHTML='<div class="q-stock-count">'+matches.length+' Price List match(es) · All permitted departments</div>'+matches.slice(0,100).map((row,i)=>'<button type="button" class="q-stock-option" data-quote-price-index="'+i+'"><span class="q-stock-main"><b>'+esc(row.vehicle||'—')+'</b><span>'+esc(row.variant||'Variant not listed')+' · '+esc(row.colour||'Colour not listed')+'</span></span><span class="q-stock-meta"><small>'+esc(row.department||'PRICE LIST')+'</small></span></button>').join('')+(matches.length>100?'<div class="q-stock-count">Showing first 100 matches. Add more model, variant or colour text to narrow the list.</div>':'');
+        if(!matches.length){box.innerHTML='<div class="q-stock-empty">No matching Model / Variant / Colour found in the '+esc(activeDept)+' Price List.</div>';return;}
+        box.innerHTML='<div class="q-stock-count">'+matches.length+' '+esc(activeDept)+' Price List match(es)</div>'+matches.slice(0,100).map((row,i)=>'<button type="button" class="q-stock-option" data-quote-price-index="'+i+'"><span class="q-stock-main"><b>'+esc(row.vehicle||'—')+'</b><span>'+esc(row.variant||'Variant not listed')+' · '+esc(row.colour||'Colour not listed')+'</span></span><span class="q-stock-meta"><small>'+esc(row.department||'PRICE LIST')+'</small></span></button>').join('')+(matches.length>100?'<div class="q-stock-count">Showing first 100 matches. Add more model, variant or colour text to narrow the list.</div>':'');
         box.querySelectorAll('[data-quote-price-index]').forEach(button=>button.addEventListener('click',async()=>{
           const row=matches[Number(button.dataset.quotePriceIndex)];if(!row)return;
           if(typeof window.setQuotationDepartment==='function')window.setQuotationDepartment(row.department);
@@ -354,6 +354,7 @@
     };
     const allowedDepartments=new Set(allowedDepartmentList().map(x=>String(x).toLowerCase()));
     const departmentKeys={personal:'Personal',ev:'EV',commercial:'Commercial',llm:'LMM'};
+    const quotationPageDepartments={quotation:'Personal','quotation-management':'Personal','ev-quotation':'EV','ev-management':'EV','commercial-quotation':'Commercial','commercial-management':'Commercial','llm-quotation':'LMM','llm-management':'LMM'};
     const pageModule=page=>{
       if(page.startsWith('stock-hold'))return 'stock_hold_management';
       if(page==='upload')return 'common_excel_upload';
@@ -388,7 +389,10 @@
     });
     document.querySelectorAll('[data-page]').forEach(item=>{
       if(item.closest('[data-sub]'))return;
-      const module=pageModule(item.dataset.page||'');
+      const page=item.dataset.page||'';
+      const quotationDepartment=quotationPageDepartments[page];
+      if(quotationDepartment&&!allowedDepartments.has(quotationDepartment.toLowerCase())){item.style.display='none';return;}
+      const module=pageModule(page);
       item.style.display=(!module||has(module,'view'))?'':'none';
     });
     document.querySelectorAll('[data-department]').forEach(card=>{
@@ -738,6 +742,7 @@
   }
   async function saveQuotation(q) {
     if(!has('quotation_management','create')) throw new Error('No quotation create permission.');
+    if(!allowedDepartmentList().some(d=>String(d).toLowerCase()===String(q.department||'').toLowerCase())) throw new Error('You do not have access to create a quotation for this department.');
     q=quotationFinalAmounts(q);
     const canEditContact=canEditQuoteCompanySettings();
     const contactPerson=canEditContact?String(q.contactPerson||'').trim():(currentProfile?.full_name||currentUser?.email||'');
@@ -2785,7 +2790,7 @@ th{background:#f0f2f4;font-weight:700}
     const logout=$('logoutBtn');if(logout){logout.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();signOut().catch(err=>notify(err.message));},true);}
     // holdRender already queries and renders Supabase directly; do not wrap it via loadHolds (would recurse).
     window.holdDecision=(id,decision)=>decideHold(id,decision).catch(e=>notify(e.message));
-    window.SVMBackend={client:()=>db(),get user(){return currentUser;},get profile(){return currentProfile;},has,signOut,changeOwnPassword,loadVehicles,saveVehicle,updateVehicle,markVehicleRetail,deleteVehicle,saveQuotation,loadQuotations,publishPriceList,loadPriceLists,loadEmployees,refreshEmployees:renderEmployees,loadAudit,loadImportHistory,loadQuoteCompanySettings,applyQuoteCompanyDetails,refreshQuotationSalesConsultants,audit};
+    window.SVMBackend={client:()=>db(),get user(){return currentUser;},get profile(){return currentProfile;},has,allowedDepartments:allowedDepartmentList,canAccessDepartment:department=>allowedDepartmentList().some(d=>String(d).trim().toLowerCase()===String(department||'').trim().toLowerCase()),signOut,changeOwnPassword,loadVehicles,saveVehicle,updateVehicle,markVehicleRetail,deleteVehicle,saveQuotation,loadQuotations,publishPriceList,loadPriceLists,loadEmployees,refreshEmployees:renderEmployees,loadAudit,loadImportHistory,loadQuoteCompanySettings,applyQuoteCompanyDetails,refreshQuotationSalesConsultants,audit};
     window.SVMBackend.loadOtfManagement=loadOtfManagement;
     window.dispatchEvent(new Event('svm:ready'));
   }
