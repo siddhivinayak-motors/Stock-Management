@@ -1919,8 +1919,20 @@
     }catch(e){console.error(e);notify(e.message||'Database backup failed.');}
   };
   window.appRestore = async () => {
-    if(!resetIsSuperAdmin()){notify('Database Restore is reserved for the active Super Admin.');return;}
-    notify('Database Restore remains locked until transaction-safe validation and rollback are implemented. No data was changed.');
+    try{
+      if(!resetIsSuperAdmin())throw new Error('Database Restore is reserved for the active Super Admin.');
+      const file=$('backupFile')?.files?.[0];
+      if(!file)throw new Error('Select a database backup JSON file first.');
+      const payload=JSON.parse(await file.text());
+      if(payload.format!=='SVM-SUPABASE-BUSINESS-BACKUP'||payload.version!==1||payload.backupScope!=='all_departments'||!payload.tables){
+        throw new Error('Invalid backup. Restore accepts only a supported full-system backup.');
+      }
+      const rowCount=Number(payload.totalRows||0);
+      if(!confirm('Full-system merge restore preview\\nBackup date: '+(payload.createdAt||'Unknown')+'\\nDepartments: '+(payload.departmentScope||[]).join(', ')+'\\nRows: '+rowCount+'\\n\\nExisting rows with matching primary keys may be updated. Records absent from the backup will NOT be deleted. Continue?'))return;
+      if(prompt('Type RESTORE to confirm this database operation:')!=='RESTORE')throw new Error('Restore cancelled. Confirmation text did not match.');
+      const result=await restoreBusinessBackup(payload);
+      notify('Restore completed: '+Number(result.rows_inserted_or_updated||0)+' rows inserted or updated. Reload the application to refresh data.');
+    }catch(e){console.error(e);notify(e.message||'Database restore failed.');}
   };
   const resetLabels={
     'personal.stock':'Personal · Stock Register','personal.holds':'Personal · Stock Hold Management','personal.quotations':'Personal · Quotations','personal.price_list':'Personal · Price List','personal.excel_upload':'Personal · Excel Upload History',
@@ -2810,6 +2822,16 @@ th{background:#f0f2f4;font-weight:700}
     return {tableCount:Object.keys(payload.tables).length,scope:payload.departmentScope||[]};
   }
 
+  async function restoreBusinessBackup(payload){
+    const role=String(currentProfile?.designation||'').trim().toLowerCase();
+    const isRoot=!!currentProfile?.is_super_admin||role==='super admin';
+    if(!currentUser||!currentProfile||currentProfile.status!=='active'||!isRoot)throw new Error('Only the active Super Admin can restore a database backup.');
+    const {data,error}=await db().functions.invoke('business-restore',{body:{payload}});
+    if(error)throw new Error(error.message||'Database restore request failed.');
+    if(!data||data.success!==true)throw new Error(data?.message||'Database restore did not complete.');
+    return data;
+  }
+
   async function init() {
     if(!window.supabase?.createClient) throw new Error('Supabase JavaScript SDK failed to load.');
     client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
@@ -2831,7 +2853,7 @@ th{background:#f0f2f4;font-weight:700}
     const logout=$('logoutBtn');if(logout){logout.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();signOut().catch(err=>notify(err.message));},true);}
     // holdRender already queries and renders Supabase directly; do not wrap it via loadHolds (would recurse).
     window.holdDecision=(id,decision)=>decideHold(id,decision).catch(e=>notify(e.message));
-    window.SVMBackend={client:()=>db(),get user(){return currentUser;},get profile(){return currentProfile;},has,allowedDepartments:allowedDepartmentList,canAccessDepartment:department=>allowedDepartmentList().some(d=>String(d).trim().toLowerCase()===String(department||'').trim().toLowerCase()),downloadBackup:downloadBusinessBackup,signOut,changeOwnPassword,loadVehicles,saveVehicle,updateVehicle,markVehicleRetail,deleteVehicle,saveQuotation,loadQuotations,publishPriceList,loadPriceLists,loadEmployees,refreshEmployees:renderEmployees,loadAudit,loadImportHistory,loadQuoteCompanySettings,applyQuoteCompanyDetails,refreshQuotationSalesConsultants,audit};
+    window.SVMBackend={client:()=>db(),get user(){return currentUser;},get profile(){return currentProfile;},has,allowedDepartments:allowedDepartmentList,canAccessDepartment:department=>allowedDepartmentList().some(d=>String(d).trim().toLowerCase()===String(department||'').trim().toLowerCase()),downloadBackup:downloadBusinessBackup,restoreBackup:restoreBusinessBackup,signOut,changeOwnPassword,loadVehicles,saveVehicle,updateVehicle,markVehicleRetail,deleteVehicle,saveQuotation,loadQuotations,publishPriceList,loadPriceLists,loadEmployees,refreshEmployees:renderEmployees,loadAudit,loadImportHistory,loadQuoteCompanySettings,applyQuoteCompanyDetails,refreshQuotationSalesConsultants,audit};
     window.SVMBackend.loadOtfManagement=loadOtfManagement;
     window.dispatchEvent(new Event('svm:ready'));
   }
