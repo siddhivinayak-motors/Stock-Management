@@ -2285,7 +2285,7 @@ td,.data-table td{font-size:13px;line-height:1.45}
 </section>
 
 <section class="view" id="view-backup-restore">
- <div class="page-head"><div><div class="eyebrow">SUPER ADMIN</div><h1>Backup &amp; Restore</h1><div class="subtitle">Backup &amp; Restore</div></div></div>
+ <div class="page-head"><div><div class="eyebrow">SECURE DATA BACKUP</div><h1>Backup &amp; Restore</h1><div class="subtitle">Backup &amp; Restore</div></div></div>
  <div class="notice" style="margin-bottom:16px"><b>Secure Supabase backup:</b> Downloads live operational records from the connected database. Authentication accounts, employee profiles and permission grants, and audit history are excluded. GM and Manager exports are restricted to their assigned departments.</div>
  <div class="card" style="padding:20px;margin-bottom:16px"><h3>Backup Business Data</h3><p>Download a verified JSON backup of operational database records.</p><button class="btn primary" onclick="appBackup()">Download Database Backup</button></div>
  <div id="svRestoreArea" class="card" style="padding:20px;margin-bottom:16px"><h3>Database Restore</h3><p>Restore is reserved for the active Super Admin. It remains locked until transaction-safe validation and rollback are implemented. No browser-local restore is permitted.</p><label style="display:block;margin-top:12px">Backup JSON<input type="file" id="backupFile" accept=".json" class="field" disabled style="display:block;margin-top:8px;max-width:360px"></label><button class="btn" style="margin-top:10px" onclick="appRestore()" disabled>Restore (Locked)</button></div>
