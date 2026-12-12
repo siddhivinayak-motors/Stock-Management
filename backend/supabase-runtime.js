@@ -2508,23 +2508,44 @@
     };
     search.addEventListener('input',render);render();search.focus();
   }
-  async function markOtfExternalVehicle(){
+  function openOtfExternalVehicleForm(){
     if(!otfSelectedQuote)throw new Error('Select a quotation first.');
-    const chassis=otfValue('otfChassisInput').toUpperCase().replace(/\\s+/g,'');
-    if(chassis&&chassis.length<5)throw new Error('Enter the complete chassis number, or leave it blank if it is not yet available.');
+    const v=otfVerifiedVehicle?.external?otfVerifiedVehicle:{};
+    const set=(id,value)=>{if($(id))$(id).value=value??'';};
+    set('otfExternalDepartment',otfDepartment);
+    set('otfExternalModel',v.model||otfSelectedQuote.model||'');
+    set('otfExternalVariant',v.variant||otfSelectedQuote.variant||'');
+    set('otfExternalChassis',v.chassis_number||$('otfChassisInput')?.value||'');
+    set('otfExternalEngine',v.engine_number||'');
+    set('otfExternalColour',v.colour||otfSelectedQuote.colour||'');
+    set('otfExternalYear',v.manufacturing_year||'');
+    set('otfExternalSeating',v.seating||'');
+    if($('otfExternalVehicleForm'))$('otfExternalVehicleForm').hidden=false;
+    $('otfExternalChassis')?.focus();
+  }
+  async function submitOtfExternalVehicle(){
+    if(!otfSelectedQuote)throw new Error('Select a quotation first.');
+    const value=id=>String($(id)?.value||'').trim();
+    const chassis=value('otfExternalChassis').toUpperCase().replace(/\\s+/g,'');
+    const engine=value('otfExternalEngine').toUpperCase();
+    const year=value('otfExternalYear');
+    if(year&&!/^\\d{4}$/.test(year))throw new Error('Manufacturing Year must be entered as YYYY.');
     if(chassis){
       const accessible=allowedDepartmentList();
-      const stockMatches=await call(db().from('vehicles').select('id,department,chassis_number').in('department',accessible).eq('chassis_number',chassis).limit(5));
-      if(stockMatches.length){const row=stockMatches[0];if(row.department!==otfDepartment)throw new Error('This chassis belongs to '+row.department+' Stock Register. Open that department OTF instead.');throw new Error('This chassis is already in your Stock Register. Select it from the Stock Register list instead of marking it as external.');}
+      const stockMatches=await call(db().from('vehicles').select('id,department,chassis_number').in('department',accessible).ilike('chassis_number',chassis).limit(5));
+      if(stockMatches.length){const row=stockMatches[0];if(row.department!==otfDepartment)throw new Error('This chassis belongs to '+row.department+' Stock Register. Open that department OTF instead.');throw new Error('This chassis is already in Stock Register. Select it from the Stock Register list instead.');}
       const active=await call(db().from('otf_order_books').select('id,order_number,chassis_number,status').in('status',['BOOKED','IN PROCESS','DELIVERED']).limit(5000));
       const duplicate=active.find(x=>otfNorm(x.chassis_number)===otfNorm(chassis)&&x.id!==otfEditingId);
       if(duplicate)throw new Error('This chassis already has an active OTF booking '+duplicate.order_number+'. A second active OTF cannot be created.');
     }
     otfImportedVehicleId=null;
-    otfVerifiedVehicle={id:null,department:otfDepartment,chassis_number:chassis||null,engine_number:'',model:otfSelectedQuote.model,variant:otfSelectedQuote.variant,colour:otfSelectedQuote.colour||'',status:'External',stage:'Outside Dealership',manufacturing_year:null,external:true,source:'OUTSIDE DEALERSHIP'};
-    const box=$('otfVehicleVerified');if(box){box.hidden=false;box.innerHTML='<b>OUTSIDE DEALERSHIP</b><div style="margin-top:5px">External source vehicle · '+esc(otfSelectedQuote.model)+' / '+esc(otfSelectedQuote.variant||'')+' · Chassis: '+esc(chassis||'Pending — can be added later')+'. This vehicle is not part of the Stock Register.</div>';}
+    otfVerifiedVehicle={id:null,department:otfDepartment,chassis_number:chassis||null,engine_number:engine||null,model:value('otfExternalModel')||otfSelectedQuote.model,variant:value('otfExternalVariant')||otfSelectedQuote.variant,colour:value('otfExternalColour')||null,seating:value('otfExternalSeating')||null,status:'External',stage:'Outside Dealership',manufacturing_year:year?Number(year):null,external:true,source:'OUTSIDE DEALERSHIP'};
+    if($('otfChassisInput'))$('otfChassisInput').value=chassis;
+    const box=$('otfVehicleVerified');
+    if(box){box.hidden=false;box.innerHTML='<b>OUTSIDE DEALERSHIP · OTF ONLY</b><div style="margin-top:5px">'+esc(otfVerifiedVehicle.model)+' / '+esc(otfVerifiedVehicle.variant||'')+' · Chassis: '+esc(chassis||'Pending')+' · Engine: '+esc(engine||'Pending')+' · Colour: '+esc(otfVerifiedVehicle.colour||'Pending')+'</div><small>This vehicle is not saved in Stock Register. Details can be edited from OTF Management.</small>';}
+    if($('otfExternalVehicleForm'))$('otfExternalVehicleForm').hidden=true;
     if($('otfPrintPreview'))$('otfPrintPreview').disabled=false;
-    otfSetStatus(chassis?'External vehicle selected. It will not be added to Stock Register.':'External vehicle selected with chassis pending. Add the chassis number later.');
+    otfSetStatus(chassis?'Outside vehicle details added to OTF.':'Outside vehicle added to OTF with chassis pending. Add the chassis later by editing this OTF.');
   }
 
   function selectOtfQuote(index){
@@ -2594,7 +2615,7 @@
       chassis_number:v.chassis_number||null,engine_number:v.engine_number||null,model:v.model||q.model,variant:v.variant||q.variant,colour:v.colour||q.colour||null,
       sales_person:q.sales_person||currentProfile?.full_name||'',
       quotation_snapshot:(()=>{const quotationItems=(q.quotation_items||[]).sort((a,b)=>Number(a.line_no||0)-Number(b.line_no||0));const findOffer=label=>Number(quotationItems.find(x=>String(x.particulars||'').toUpperCase().includes(label))?.amount||0);const retailOffer=findOffer('RETAIL OFFER'),exchangeOffer=findOffer('EXCHANGE OFFER');const amounts=otfQuotationAmounts({...q,quotation_items:quotationItems});return {quote_number:q.quote_number,quote_date:q.quote_date,status:'Approved',branch_address:q.branch_address||'',subtotal:amounts.subtotal,discount:amounts.discount,total:amounts.total,retail_offer:retailOffer,exchange_offer:exchangeOffer,amount_words:amounts.amountWords,items:quotationItems.map(x=>({particulars:x.particulars,amount:Number(x.amount||0),is_discount:!!x.is_discount}))};})(),
-      vehicle_snapshot:{status:v.status,stage:v.stage,seating:v.seating||'',manufacturing_year:v.manufacturing_year,mfg_year_label:v.mfg_year_label||'',oem_invoice_date:v.oem_invoice_date||null,place:v.place||'',external:!!v.external,source:v.external?'OUTSIDE DEALERSHIP':null},
+      vehicle_snapshot:{status:v.status,stage:v.stage,seating:v.seating||'',engine_number:v.engine_number||'',colour:v.colour||'',manufacturing_year:v.manufacturing_year,mfg_year_label:v.mfg_year_label||'',oem_invoice_date:v.oem_invoice_date||null,place:v.place||'',external:!!v.external,source:v.external?'OUTSIDE DEALERSHIP':null},
       exchange_details:{model:otfValue('otfExchangeModel'),registration:otfValue('otfExchangeReg'),manufacturing_year:otfValue('otfExchangeYear'),old_value:otfNumber('otfExchangeValue'),extra_support:otfNumber('otfExchangeSupport'),total_value:otfNumber('otfExchangeTotal')},
       accessories_details:otfCollectRows('.otf-accessory-row',[['item','[data-acc="item"]'],['part_number','[data-acc="part"]'],['amount','[data-acc="amount"]']]),
       payment_details:otfCollectRows('.otf-payment-row',[['type','[data-pay="type"]'],['date','[data-pay="date"]'],['amount','[data-pay="amount"]'],['mode','[data-pay="mode"]']]),
@@ -2723,7 +2744,7 @@ th{background:#f0f2f4;font-weight:700}
     const r=otfManagementRows.find(x=>x.id===id);if(!r)return;
     window.otfOpenDepartment(r.department).then(()=>{
       otfEditingId=r.id;otfSelectedQuote={id:r.quotation_id,quote_number:r.quotation_snapshot?.quote_number||'',quote_date:r.quotation_snapshot?.quote_date||'',status:r.quotation_snapshot?.status||null,customer_name:r.customer_name,phone:r.phone,customer_gstin:r.customer_gstin,email:r.email,address:r.address,hypo:r.hpa,model:r.model,variant:r.variant,total:r.quotation_snapshot?.total||0,subtotal:r.quotation_snapshot?.subtotal||0,discount:r.quotation_snapshot?.discount||0,amount_words:r.quotation_snapshot?.amount_words||'',quotation_items:r.quotation_snapshot?.items||[],sales_person:r.sales_person};
-      otfVerifiedVehicle={id:r.vehicle_id||null,chassis_number:r.chassis_number,engine_number:r.engine_number,model:r.model,variant:r.variant,colour:r.colour,status:r.vehicle_snapshot?.status,stage:r.vehicle_snapshot?.stage,manufacturing_year:r.vehicle_snapshot?.manufacturing_year,external:!!r.is_external_vehicle,source:r.vehicle_snapshot?.source||(r.is_external_vehicle?'OUTSIDE DEALERSHIP':null)};
+      otfVerifiedVehicle={id:r.vehicle_id||null,chassis_number:r.chassis_number,engine_number:r.engine_number,model:r.model,variant:r.variant,colour:r.colour,seating:r.vehicle_snapshot?.seating,status:r.vehicle_snapshot?.status,stage:r.vehicle_snapshot?.stage,manufacturing_year:r.vehicle_snapshot?.manufacturing_year,external:!!r.is_external_vehicle,source:r.vehicle_snapshot?.source||(r.is_external_vehicle?'OUTSIDE DEALERSHIP':null)};
       const set=(id,v)=>{if($(id))$(id).value=v??'';};
       set('otfCustomerName',r.customer_name);set('otfCustomerPhone',r.phone);set('otfCustomerGstin',r.customer_gstin);set('otfEmail',r.email);set('otfAddress',r.address);set('otfCity',r.city);set('otfDistrict',r.district);set('otfHpa',r.hpa);set('otfBookingAmount',r.booking_amount);set('otfBookingDate',r.booking_date);set('otfEnquiryNumber',r.enquiry_number);set('otfCustomerId',r.customer_id);set('otfInvoiceNumber',r.invoice_number);set('otfAadhaar',r.aadhaar_number);set('otfPan',r.pan_number);set('otfDob',r.dob);set('otfAnniversary',r.marriage_anniversary);set('otfNominee',r.nominee);set('otfNomineeRelation',r.nominee_relationship);set('otfNomineeAge',r.nominee_age);set('otfChassisInput',r.chassis_number);
       if($('otfVehicleVerified')){$('otfVehicleVerified').hidden=false;$('otfVehicleVerified').textContent=(r.is_external_vehicle?'OUTSIDE DEALERSHIP · Not in Stock Register · ':'SELECTED FROM STOCK · ')+(r.chassis_number||'Chassis Pending')+' · '+r.model+' / '+(r.variant||'');}
@@ -2770,9 +2791,11 @@ th{background:#f0f2f4;font-weight:700}
       $('otfSearchQuotes').dataset.bound='1';
       $('otfSearchQuotes').addEventListener('click',()=>searchOtfQuotes().catch(e=>{notify(e.message);}));
       $('otfPhoneSearch')?.addEventListener('keydown',e=>{if(e.key==='Enter'){e.preventDefault();searchOtfQuotes().catch(x=>notify(x.message));}});
-      $('otfChassisInput')?.addEventListener('input',()=>{otfVerifiedVehicle=null;if($('otfVehicleVerified')){$('otfVehicleVerified').hidden=true;$('otfVehicleVerified').textContent='';}if($('otfPrintPreview'))$('otfPrintPreview').disabled=true;});
+      $('otfChassisInput')?.addEventListener('input',()=>{if(otfVerifiedVehicle?.external){otfVerifiedVehicle.chassis_number=String($('otfChassisInput').value||'').trim().toUpperCase().replace(/\\s+/g,'')||null;}else{otfVerifiedVehicle=null;if($('otfVehicleVerified')){$('otfVehicleVerified').hidden=true;$('otfVehicleVerified').textContent='';}if($('otfPrintPreview'))$('otfPrintPreview').disabled=true;}});
       $('otfImportStock')?.addEventListener('click',()=>openOtfStockPicker().catch(e=>notify('Could not load Stock Register: '+e.message)));
-      $('otfAddExternalVehicle')?.addEventListener('click',()=>markOtfExternalVehicle().catch(e=>notify(e.message)));
+      $('otfAddExternalVehicle')?.addEventListener('click',()=>{try{openOtfExternalVehicleForm();}catch(e){notify(e.message);}});
+      $('otfExternalCancel')?.addEventListener('click',()=>{if($('otfExternalVehicleForm'))$('otfExternalVehicleForm').hidden=true;});
+      $('otfExternalSubmit')?.addEventListener('click',()=>submitOtfExternalVehicle().catch(e=>notify(e.message)));
 
       $('otfSaveOrder')?.addEventListener('click',()=>saveOtfOrder(false));
       $('otfSavePrintOrder')?.addEventListener('click',()=>saveOtfOrder(true));
