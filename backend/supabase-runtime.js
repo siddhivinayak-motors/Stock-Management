@@ -2812,19 +2812,35 @@ th{background:#f0f2f4;font-weight:700}
 
   async function downloadBusinessBackup(){
     const role=String(currentProfile?.designation||'').trim().toLowerCase();
-    const isRoot=!!currentProfile?.is_super_admin||role==='super admin';
     if(!currentUser||!currentProfile||currentProfile.status!=='active'||!['super admin','admin','general manager','manager'].includes(role)){
       throw new Error('Backup download is permitted only for Super Admin, Admin, General Manager and Manager.');
     }
-    const {data,error}=await db().functions.invoke('business-backup',{body:{}});
-    if(error)throw new Error(error.message||'Secure backup request failed.');
-    const payload=typeof data==='string'?JSON.parse(data):data;
-    if(!payload||payload.format!=='SVM-SUPABASE-BUSINESS-BACKUP'||!payload.tables)throw new Error(payload?.error||'The server returned an invalid backup file.');
-    const blob=new Blob([JSON.stringify(payload,null,2)],{type:'application/json'});
+    const {data:sessionData,error:sessionError}=await db().auth.getSession();
+    if(sessionError||!sessionData?.session?.access_token)throw new Error('Your login session has expired. Please sign in again.');
+    const response=await fetch(SUPABASE_URL+'/functions/v1/business-backup-zip',{
+      method:'POST',
+      headers:{'Authorization':'Bearer '+sessionData.session.access_token,'apikey':SUPABASE_KEY,'Content-Type':'application/json'},
+      body:'{}'
+    });
+    if(!response.ok){
+      let message='Excel ZIP backup failed.';
+      try{const detail=await response.json();if(detail?.error)message=detail.error;}catch(_e){}
+      throw new Error(message);
+    }
+    const blob=await response.blob();
+    if(!blob.size)throw new Error('The backup service returned an empty ZIP file.');
+    const disposition=response.headers.get('content-disposition')||'';
+    const match=disposition.match(/filename="?([^";]+)"?/i);
+    const filename=match?.[1]||('Siddhivinayak_Full_Backup_'+new Date().toISOString().replace(/[-:]/g,'').slice(0,15)+'.zip');
     const url=URL.createObjectURL(blob),a=document.createElement('a');
-    a.href=url;a.download='Siddhivinayak-Database-Backup-'+new Date().toISOString().slice(0,10)+'.json';
-    document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
-    return {tableCount:Object.keys(payload.tables).length,scope:payload.departmentScope||[]};
+    a.href=url;a.download=filename;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),3000);
+    const scope=(response.headers.get('x-backup-scope')||'').split(',').filter(Boolean);
+    return {
+      tableCount:Number(response.headers.get('x-backup-table-count')||0),
+      fileCount:Number(response.headers.get('x-backup-file-count')||0),
+      totalRows:Number(response.headers.get('x-backup-row-count')||0),
+      scope
+    };
   }
 
   async function restoreBusinessBackup(payload){
