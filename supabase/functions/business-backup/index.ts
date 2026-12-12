@@ -66,13 +66,22 @@ Deno.serve(async (req: Request) => {
     const directDepartmentTables = [
       "vehicles", "stock_holds", "otf_order_books", "price_list_import_batches",
       "price_list_items", "price_list_versions", "quotations",
-      "vehicle_exit_records", "vehicle_stock_archive", "stock_import_batches",
+      "vehicle_exit_records", "vehicle_stock_archive",
     ];
     for (const table of directDepartmentTables) {
       tables[table] = await fetchAll(admin.from(table).select("*").in("department", dbScope));
     }
+    // Stock import batches can cover more than one department (for example "Personal + EV").
+    // Include a batch only when every department named in it is inside this caller's scope.
+    const allImportBatches = await fetchAll(admin.from("stock_import_batches").select("*"));
+    tables.stock_import_batches = isOrgWide ? allImportBatches : allImportBatches.filter((row: any) => {
+      const batchDepartments = String(row.department || "").split(/[+,]/).map(normalizeDepartment).filter(Boolean);
+      return batchDepartments.length > 0 && batchDepartments.every((d: string) => scope.includes(d));
+    });
     const quotationIds = tables.quotations.map((r: any) => r.id).filter(Boolean);
     tables.quotation_items = quotationIds.length ? await fetchByIds(admin, "quotation_items", "quotation_id", quotationIds) : [];
+    tables.quotation_vehicle_legacy_archive = quotationIds.length
+      ? await fetchByIds(admin, "quotation_vehicle_legacy_archive", "quotation_id", quotationIds) : [];
     const batchIds = tables.price_list_import_batches.map((r: any) => r.id).filter(Boolean);
     tables.price_list_import_items = batchIds.length ? await fetchByIds(admin, "price_list_import_items", "batch_id", batchIds) : [];
     // This global configuration contains shared bank/contact details; only org-wide roles receive it.
@@ -81,7 +90,6 @@ Deno.serve(async (req: Request) => {
     } else {
       tables.quotation_company_settings = [];
     }
-    tables.quotation_vehicle_legacy_archive = [];
     const counts = Object.fromEntries(Object.entries(tables).map(([name, rows]) => [name, rows.length]));
     const totalRows = Object.values(counts).reduce((sum: number, n: any) => sum + Number(n || 0), 0);
     const payload = {
