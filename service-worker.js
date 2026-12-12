@@ -1,4 +1,4 @@
-const CACHE_NAME = "siddhivinayak-stock-pwa-v90";
+const CACHE_NAME = "siddhivinayak-stock-pwa-v91";
 const APP_SHELL = [
   "./",
   "./index.html",
@@ -9,7 +9,7 @@ const APP_SHELL = [
   "./icons/app-icon-v2.png",
   "./icons/siddhivinayak-premium.svg",
   "./icons/app-icon.png",
-  "./backend/supabase-runtime.js?v=zip-excel-restore-20261212-v1",
+  "./backend/supabase-runtime.js?v=zip-excel-restore-20261212-v2",
   "./backend/price-list-module.js?v=department-filter-20261121a"
 ];
 
