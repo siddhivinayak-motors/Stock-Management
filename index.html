@@ -2006,7 +2006,7 @@ td,.data-table td{font-size:13px;line-height:1.45}
  <div class="card quote-create-card">
   <div class="card-head"><div><div class="card-title">Create New Quotation</div><div class="card-desc">Every Save creates a new quotation with a unique SVM number. Print opens the saved quotation.</div></div><span class="pill red">NEW</span></div>
   <div class="card-body">
-   <div class="quote-number-strip"><span>Quotation Number</span><strong id="quoteNumber">PV-20261120-AUTO</strong><span class="auto-tag">AUTO GENERATED</span></div>
+   <div class="quote-number-strip"><span>Quotation Number</span><strong id="quoteNumber">PV-121226-AUTO - CUSTOMER NAME</strong><span class="auto-tag">AUTO GENERATED</span></div>
    <div class="q-section-heading">01 · CUSTOMER DETAILS</div>
    <div class="q-form-grid">
     <label>Customer Name / Company<input id="qCustomer" placeholder="Enter customer name" required></label>
@@ -2459,7 +2459,7 @@ const demoQuotes=[];
 let quoteRecords;
 try{quoteRecords=JSON.parse(localStorage.getItem(quoteStoreKey)||'null')||demoQuotes.map(x=>({...x}));}catch(e){quoteRecords=demoQuotes.map(x=>({...x}));}
 function money(n){return '₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}
-function nextQuoteNumber(){const customer=String(document.getElementById('qCustomer')?.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('en-IN');const dept=String(currentQuoteDepartment||'Personal').trim().toUpperCase();const prefix=({PERSONAL:'PV',PV:'PV',EV:'EV',COMMERCIAL:'CV',CV:'CV',LMM:'LMM',LLM:'LMM'})[dept]||'PV';const d=new Date();const date=String(d.getDate()).padStart(2,'0')+String(d.getMonth()+1).padStart(2,'0')+String(d.getFullYear()).slice(-2);return (customer||'CUSTOMER NAME')+' - '+prefix+'-'+date+'-AUTO'}
+function nextQuoteNumber(){const customer=String(document.getElementById('qCustomer')?.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('en-IN');const dept=String(currentQuoteDepartment||'Personal').trim().toUpperCase();const prefix=({PERSONAL:'PV',PV:'PV',EV:'EV',COMMERCIAL:'CV',CV:'CV',LMM:'LMM',LLM:'LMM'})[dept]||'PV';const d=new Date();const date=String(d.getDate()).padStart(2,'0')+String(d.getMonth()+1).padStart(2,'0')+String(d.getFullYear()).slice(-2);return prefix+'-'+date+'-AUTO - '+(customer||'CUSTOMER NAME')}
 function updateQuoteNumber(){const el=document.getElementById('quoteNumber');if(!el)return;const customer=String(document.getElementById('qCustomer')?.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('en-IN');const editing=document.querySelector('#view-quotation .card-head .pill')?.textContent?.trim()==='EDIT MODE';if(editing){const serial=String(el.textContent||'').match(/(?:PV|EV|CV|LMM)-\d{6}-\d{4}$/i)?.[0];if(serial&&customer)el.textContent=customer+' - '+serial.toUpperCase();return;}if(el.dataset.saved==='true')return;el.textContent=nextQuoteNumber()}
 function isDiscountChargeRow(r){
  const name=(r?.querySelector('.q-charge-name')?.textContent||r?.querySelector('.q-charge-name')?.value||r?.querySelector('select')?.value||r?.querySelector('.q-charge-editable')?.value||r?.querySelector('.amount')?.dataset?.charge||'').trim();
@@ -2801,10 +2801,11 @@ function calc(){
 function updateQuoteNumber(){
  const el=document.getElementById('quoteNumber');if(!el)return;
  const now=new Date(),pad=n=>String(n).padStart(2,'0');
- const dateKey=now.getFullYear()+pad(now.getMonth()+1)+pad(now.getDate());
- // The database daily counter is authoritative; the final sequence is allocated atomically on Save.
- const prefix=({Personal:'PV',EV:'EV',Commercial:'CV',LMM:'LV'}[currentQuoteDepartment]||'PV');
- el.textContent=prefix+'-'+dateKey+'-AUTO';
+ const dateKey=pad(now.getDate())+pad(now.getMonth()+1)+String(now.getFullYear()).slice(-2);
+ const customer=String(document.getElementById('qCustomer')?.value||'').trim().replace(/\\s+/g,' ').toLocaleUpperCase('en-IN')||'CUSTOMER NAME';
+ // The database monthly department counter is authoritative; the final sequence is allocated atomically on Save.
+ const prefix=({Personal:'PV',EV:'EV',Commercial:'CV',LMM:'LMM',LLM:'LMM'}[currentQuoteDepartment]||'PV');
+ el.textContent=prefix+'-'+dateKey+'-AUTO - '+customer;
 }
 function renumberCharges(){[...charges.querySelectorAll('.charge-row'),...quoteDiscounts.querySelectorAll('.charge-row')].forEach((r,i)=>{const n=r.querySelector('.charge-index');if(n)n.textContent=String(i+1).padStart(2,'0')})}
 function getQuoteDateTime(now=new Date()){
@@ -3054,6 +3055,6 @@ quoteDiscounts.addEventListener('change',calc);
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1"></script>
-<script src="./backend/supabase-runtime.js?v=quotation-department-serial-20261212"></script>
-<script src="./backend/price-list-module.js?v=quotation-department-serial-20261212"></script>
+<script src="./backend/supabase-runtime.js?v=quotation-number-customer-suffix-20261212"></script>
+<script src="./backend/price-list-module.js?v=quotation-number-customer-suffix-20261212"></script>
 </body></html>
