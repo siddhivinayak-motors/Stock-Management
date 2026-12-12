@@ -2506,6 +2506,11 @@
   function openOtfExternalVehicleForm(){
     if(!otfSelectedQuote)throw new Error('Select a quotation first.');
     const v=otfVerifiedVehicle?.external?otfVerifiedVehicle:{};
+    const suggestions=otfEnsureSuggestionUi();
+    if(suggestions){suggestions.hidden=true;suggestions.innerHTML='';}
+    const stockPreview=$('otfVehicleVerified');
+    if(stockPreview){stockPreview.hidden=true;stockPreview.innerHTML='';}
+    if($('otfChassisInput'))$('otfChassisInput').value='';
     const set=(id,value)=>{if($(id))$(id).value=value??'';};
     set('otfExternalDepartment',otfDepartment);
     set('otfExternalModel',v.model||otfSelectedQuote.model||'');
@@ -2792,7 +2797,7 @@ th{background:#f0f2f4;font-weight:700}
       $('otfChassisInput')?.addEventListener('input',()=>{if(otfVerifiedVehicle?.external){otfVerifiedVehicle.chassis_number=String($('otfChassisInput').value||'').trim().toUpperCase().replace(/\\s+/g,'')||null;}else{otfVerifiedVehicle=null;if($('otfVehicleVerified')){$('otfVehicleVerified').hidden=true;$('otfVehicleVerified').textContent='';}if($('otfPrintPreview'))$('otfPrintPreview').disabled=true;}});
       $('otfImportStock')?.addEventListener('click',()=>openOtfStockPicker().catch(e=>notify('Could not load Stock Register: '+e.message)));
       $('otfAddExternalVehicle')?.addEventListener('click',()=>{try{openOtfExternalVehicleForm();}catch(e){notify(e.message);}});
-      $('otfExternalCancel')?.addEventListener('click',()=>{if($('otfExternalVehicleForm'))$('otfExternalVehicleForm').hidden=true;});
+      $('otfExternalCancel')?.addEventListener('click',()=>{if($('otfExternalVehicleForm'))$('otfExternalVehicleForm').hidden=true;const suggestions=otfEnsureSuggestionUi();if(suggestions){suggestions.hidden=false;loadOtfChassisSuggestions().catch(()=>{});}});
       $('otfExternalSubmit')?.addEventListener('click',()=>submitOtfExternalVehicle().catch(e=>notify(e.message)));
 
       $('otfSaveOrder')?.addEventListener('click',()=>saveOtfOrder(false));
