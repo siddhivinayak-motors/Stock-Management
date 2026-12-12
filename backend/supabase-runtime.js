@@ -1455,9 +1455,7 @@
       if(search) rows=rows.filter(v=>[v.sr_no,v.model,v.variant,v.seating,v.colour,v.mfg_year_label,v.oem_invoice_date,v.chassis_number,v.engine_number,v.status,v.place,v.ageing,v.stage,v.sc_name,v.customer_name,v.alloted_date,v.alloted_ageing].some(x=>String(x??'').toLowerCase().includes(search)));
       if(statusFilter!=='All') rows=rows.filter(v=>String(v.status||'').trim().toLowerCase()===statusFilter.toLowerCase());
       rows=rows.filter(v=>String(v.stage||'').trim().toUpperCase()!=='PENDING_EXIT');
-      if(stageFilter==='ACTIVE') rows=rows.filter(v=>['OPEN','ALLOTED','HOLD'].includes(String(v.stage||'').trim().toUpperCase()));
-      else if(stageFilter==='EXITED') rows=rows.filter(v=>['RETAIL','DEMO','DAMAGE','TRANSFER_OUT','OTHER'].includes(String(v.stage||'').trim().toUpperCase()));
-      else if(stageFilter!=='All') rows=rows.filter(v=>String(v.stage||'').trim().toUpperCase()===stageFilter.toUpperCase());
+      if(stageFilter!=='All') rows=rows.filter(v=>String(v.stage||'').trim().toUpperCase()===stageFilter.toUpperCase());
       rows.sort((a,b)=>{const sa=Number.parseInt(String(a.sr_no??'').replace(/[^0-9-]/g,''),10),sb=Number.parseInt(String(b.sr_no??'').replace(/[^0-9-]/g,''),10);const va=Number.isFinite(sa),vb=Number.isFinite(sb);if(va&&vb)return sa-sb;if(va)return -1;if(vb)return 1;return String(a.sr_no??'').localeCompare(String(b.sr_no??''),undefined,{numeric:true,sensitivity:'base'});});
       currentStockExportRows=rows.map(v=>({...v}));
       const body=$('stockTable').querySelector('tbody');
