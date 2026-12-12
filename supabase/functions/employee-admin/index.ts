@@ -319,7 +319,7 @@ Deno.serve(async (req: Request) => {
     const requestedModules = Array.isArray(body.modules) ? [...new Set(body.modules.map(String))] : [];
     const employeeManagementRoles = new Set(["Admin","General Manager","Manager","HR"]);
     if (requestedModules.includes("employee_management") && !employeeManagementRoles.has(String(target.designation||""))) return json({error:"Employee Management is not available to this designation."},403);
-    const selected = [...new Set([...requestedModules,...(employeeManagementRoles.has(String(target.designation||""))?["employee_management"]:[]),...(finalDepartments.length?["stock_register","stock_hold_management","quotation_management","otf_management"]:[]),...(requestedDepartments.length&&canGrantModule("dashboard")?["dashboard"]:[])])];
+    const selected = [...new Set([...requestedModules,...(employeeManagementRoles.has(String(target.designation||""))?["employee_management"]:[]),...(finalDepartments.length?["stock_register","stock_hold_management","quotation_management","otf_management"]:[]),...(finalDepartments.length&&canGrantModule("dashboard")?["dashboard"]:[])])];
     if(selected.some(m=>!ALL_MODULES.includes(m))) return json({error:"Invalid module selected"},400);
     const isPratikBackupException=userId==="64a4977d-32ba-444f-a36f-22bdcfd41f4c" && requestedModules.includes("backup_restore");
     const forbidden=selected.filter((m:string)=>m!=="backup_restore"&&!canGrantModule(m));
