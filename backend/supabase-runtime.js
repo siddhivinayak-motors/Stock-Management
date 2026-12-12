@@ -1912,36 +1912,15 @@
   };
   window.appBackup = async () => {
     try{
-      if(!has('backup_restore','export'))throw new Error('Backup permission required.');
-      const tables=['vehicles','vehicle_exit_records','quotations','quotation_items','price_list_versions','price_list_items','stock_holds','stock_import_batches','otf_order_books'];
-      const payload={format:'SVM-SUPABASE-BACKUP',version:1,createdAt:new Date().toISOString(),project:'tvpaxdvqvwpblcfssgsj',data:{}};
-      for(const t of tables){
-        let all=[],from=0,chunk=1000;
-        while(true){
-          const part=await call(db().from(t).select('*').order('id').range(from,from+chunk-1));
-          all=all.concat(part);
-          if(part.length<chunk)break;
-          from+=chunk;
-        }
-        payload.data[t]=all;
-      }
-      const a=document.createElement('a'),url=URL.createObjectURL(new Blob([JSON.stringify(payload,null,2)],{type:'application/json'}));
-      a.href=url;a.download='Siddhivinayak-Supabase-Backup-'+new Date().toISOString().slice(0,10)+'.json';a.click();URL.revokeObjectURL(url);
-      await audit('backup_restore','export','Downloaded database backup');
-    }catch(e){notify(e.message);}
+      if(!has('backup_restore','export'))throw new Error('Backup permission is restricted to Super Admin, Admin, General Manager and Manager.');
+      const result=await downloadBusinessBackup();
+      await audit('backup_restore','export','Downloaded secure database backup',{department_scope:result.scope,table_count:result.tableCount});
+      notify('Secure database backup downloaded successfully.');
+    }catch(e){console.error(e);notify(e.message||'Database backup failed.');}
   };
   window.appRestore = async () => {
-    try{
-      if(!has('backup_restore','restore'))throw new Error('Restore permission required.');
-      const file=$('backupFile')?.files?.[0];if(!file)throw new Error('Select a backup JSON file.');
-      const payload=JSON.parse(await file.text());
-      if(payload.format!=='SVM-SUPABASE-BACKUP'||!payload.data)throw new Error('Invalid backup format.');
-      if(!confirm('Restore records from this backup? Existing rows with matching IDs may be updated.'))return;
-      const order=['vehicles','vehicle_exit_records','quotations','quotation_items','price_list_versions','price_list_items','stock_holds','stock_import_batches','otf_order_books'];
-      for(const t of order){const rows=payload.data[t]||[];if(rows.length)await call(db().from(t).upsert(rows));}
-      await audit('backup_restore','restore','Restored operational backup');
-      notify('Operational data restore completed.');
-    }catch(e){notify(e.message);}
+    if(!resetIsSuperAdmin()){notify('Database Restore is reserved for the active Super Admin.');return;}
+    notify('Database Restore remains locked until transaction-safe validation and rollback are implemented. No data was changed.');
   };
   const resetLabels={
     'personal.stock':'Personal · Stock Register','personal.holds':'Personal · Stock Hold Management','personal.quotations':'Personal · Quotations','personal.price_list':'Personal · Price List','personal.excel_upload':'Personal · Excel Upload History',
