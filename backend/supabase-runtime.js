@@ -801,8 +801,7 @@
     String(a.customer||'').trim().replace(/\s+/g,' ').toLowerCase()===String(b.customer||'').trim().replace(/\s+/g,' ').toLowerCase() &&
     String(a.phone||'').replace(/\D/g,'')===String(b.phone||'').replace(/\D/g,'') &&
     String(a.model||'').trim().replace(/\s+/g,' ').toLowerCase()===String(b.model||'').trim().replace(/\s+/g,' ').toLowerCase() &&
-    String(a.variant||'').trim().replace(/\s+/g,' ').toLowerCase()===String(b.variant||'').trim().replace(/\s+/g,' ').toLowerCase() &&
-    Math.round(Number(a.total||0)*100)===Math.round(Number(b.total||0)*100);
+    String(a.variant||'').trim().replace(/\s+/g,' ').toLowerCase()===String(b.variant||'').trim().replace(/\s+/g,' ').toLowerCase();
   const QUOTATION_MANAGER_ROLES = new Set(['Manager','General Manager','Admin']);
   const canReviewQuotationRecords = () => !!currentProfile?.is_super_admin || QUOTATION_MANAGER_ROLES.has(String(currentProfile?.designation||''));
   const canEditQuotationRecords = () => has('quotation_management','edit');
@@ -979,7 +978,17 @@
       const formSnapshot=captureQuotationForm();
       const submittedFingerprint=quotationFormFingerprint();
       const dept=typeof currentQuoteDepartment!=='undefined'?currentQuoteDepartment:'Personal';
+      q.department=dept;
       const model=$('qVehicle').value.trim(),variant=$('qVariant').value.trim();
+      if(editingQuotationId){
+        const editingRecord=quoteRecords.find(other=>other.id===editingQuotationId);
+        if(!editingRecord||!sameQuoteKey(q,editingRecord)){
+          // A changed customer/mobile/model/variant is a new quotation identity.
+          // Keep the original record and let the database create or update the new identity.
+          editingQuotationId=null;
+          notify('Customer or vehicle identity changed. A new quotation will be created.');
+        }
+      }
       if(editingQuotationId){
         if(!canEditQuotationRecords()) throw new Error('You do not have quotation edit permission.');
         const existing=quoteRecords.find(other=>other.id===editingQuotationId);
@@ -1016,7 +1025,7 @@
       }
       const phoneKey=String(q.phone||'').replace(/\D/g,'');
       if(phoneKey.length!==10) throw new Error('Enter a valid 10-digit mobile number.');
-      // Every Save creates a new quotation record. The database allocates the next global SVM number.
+      // The database updates the latest matching customer/vehicle quotation, or creates a new one with a monthly department-prefixed number.
       const {data:upsertResult,error:upsertError}=await db().rpc('upsert_customer_vehicle_quotation',{p_quote:{...q,total:q.total,amountWords:q.amountWords},p_items:q.items||[]});
       if(upsertError)throw upsertError;
       const saved=upsertResult?.row;
@@ -1056,7 +1065,7 @@
     if(index<0){notify('This quotation is not saved yet. Click Save Quotation first.');return;}
     window.printSavedQuote(index);
   };
-  window.resetQuotationForm = ((original)=>function(){ editingQuotationId=null; savedQuotationFormFingerprint=null; if($('quoteNumber'))$('quoteNumber').dataset.saved='false'; if(typeof original==='function')original(); document.querySelectorAll('#view-quotation details.quote-more').forEach(d=>d.open=false); if($('quotationPageTitle'))$('quotationPageTitle').textContent=(typeof currentQuoteDepartment!=='undefined'?currentQuoteDepartment:'Personal')+' — Quotation'; const h=document.querySelector('#view-quotation .card-title');if(h)h.textContent='Create New Quotation';const d=document.querySelector('#view-quotation .card-desc');if(d)d.textContent='Every Save creates a new quotation with a unique SVM number. Print opens the saved quotation.';const tag=document.querySelector('#view-quotation .card-head .pill');if(tag){tag.textContent='NEW';tag.className='pill red';}if($('saveQuote'))$('saveQuote').textContent='Save Quotation';if($('printQuote'))$('printQuote').textContent='Print Quotation';if($('quoteNumber'))$('quoteNumber').dataset.saved='false';if(typeof updateQuoteNumber==='function')updateQuoteNumber();})(window.resetQuotationForm);
+  window.resetQuotationForm = ((original)=>function(){ editingQuotationId=null; savedQuotationFormFingerprint=null; if($('quoteNumber'))$('quoteNumber').dataset.saved='false'; if(typeof original==='function')original(); document.querySelectorAll('#view-quotation details.quote-more').forEach(d=>d.open=false); if($('quotationPageTitle'))$('quotationPageTitle').textContent=(typeof currentQuoteDepartment!=='undefined'?currentQuoteDepartment:'Personal')+' — Quotation'; const h=document.querySelector('#view-quotation .card-title');if(h)h.textContent='Create New Quotation';const d=document.querySelector('#view-quotation .card-desc');if(d)d.textContent='Matching customer and vehicle details update the existing quotation. Changed identity creates a new quotation.';const tag=document.querySelector('#view-quotation .card-head .pill');if(tag){tag.textContent='NEW';tag.className='pill red';}if($('saveQuote'))$('saveQuote').textContent='Save Quotation';if($('printQuote'))$('printQuote').textContent='Print Quotation';if($('quoteNumber'))$('quoteNumber').dataset.saved='false';if(typeof updateQuoteNumber==='function')updateQuoteNumber();})(window.resetQuotationForm);
   window.saveRecords = () => {}; // Quotation records now live in Supabase, not localStorage.
   window.loadDepartmentQuotes = () => { reloadQuoteList().catch(e=>{console.error(e);notify(e.message);}); };
   window.printSavedQuote = async (i) => {
