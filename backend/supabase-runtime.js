@@ -2898,16 +2898,6 @@ th{background:#f0f2f4;font-weight:700}
     };
   }
 
-  async function restoreBusinessBackup(payload){
-    const role=String(currentProfile?.designation||'').trim().toLowerCase();
-    const isRoot=!!currentProfile?.is_super_admin||role==='super admin';
-    if(!currentUser||!currentProfile||currentProfile.status!=='active'||!isRoot)throw new Error('Only the active Super Admin can restore a database backup.');
-    const {data,error}=await db().functions.invoke('business-restore',{body:{payload}});
-    if(error)throw new Error(error.message||'Database restore request failed.');
-    if(!data||data.success!==true)throw new Error(data?.message||'Database restore did not complete.');
-    return data;
-  }
-
   async function init() {
     if(!window.supabase?.createClient) throw new Error('Supabase JavaScript SDK failed to load.');
     client=window.supabase.createClient(SUPABASE_URL,SUPABASE_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:true}});
@@ -2929,7 +2919,7 @@ th{background:#f0f2f4;font-weight:700}
     const logout=$('logoutBtn');if(logout){logout.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();signOut().catch(err=>notify(err.message));},true);}
     // holdRender already queries and renders Supabase directly; do not wrap it via loadHolds (would recurse).
     window.holdDecision=(id,decision)=>decideHold(id,decision).catch(e=>notify(e.message));
-    window.SVMBackend={client:()=>db(),get user(){return currentUser;},get profile(){return currentProfile;},has,allowedDepartments:allowedDepartmentList,canAccessDepartment:department=>allowedDepartmentList().some(d=>String(d).trim().toLowerCase()===String(department||'').trim().toLowerCase()),downloadBackup:downloadBusinessBackup,restoreBackup:restoreBusinessBackup,signOut,changeOwnPassword,loadVehicles,saveVehicle,updateVehicle,markVehicleRetail,deleteVehicle,saveQuotation,loadQuotations,publishPriceList,loadPriceLists,loadEmployees,refreshEmployees:loadEmployees,filterEmployees:renderEmployees,loadAudit,loadImportHistory,loadQuoteCompanySettings,applyQuoteCompanyDetails,refreshQuotationSalesConsultants,audit};
+    window.SVMBackend={client:()=>db(),get user(){return currentUser;},get profile(){return currentProfile;},has,allowedDepartments:allowedDepartmentList,canAccessDepartment:department=>allowedDepartmentList().some(d=>String(d).trim().toLowerCase()===String(department||'').trim().toLowerCase()),downloadBackup:downloadBusinessBackup,signOut,changeOwnPassword,loadVehicles,saveVehicle,updateVehicle,markVehicleRetail,deleteVehicle,saveQuotation,loadQuotations,publishPriceList,loadPriceLists,loadEmployees,refreshEmployees:loadEmployees,filterEmployees:renderEmployees,loadAudit,loadImportHistory,loadQuoteCompanySettings,applyQuoteCompanyDetails,refreshQuotationSalesConsultants,audit};
     window.SVMBackend.loadOtfManagement=loadOtfManagement;
     window.dispatchEvent(new Event('svm:ready'));
   }
