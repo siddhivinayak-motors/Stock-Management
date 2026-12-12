@@ -160,8 +160,8 @@
   return {rows:uniqueRows,files:files.map(function(f){return f.name;}),fileObjects:fileObjects,sheets:sheets,warnings:warnings,duplicates:duplicates,duplicatesSkipped:duplicates.length,department:department};
  }
  function allowedDepartments(){
-  var api=window.SVMBackend,profile=api&&api.profile,all=['Personal','EV','Commercial','LMM'];
-  if(profile&&profile.is_super_admin)return all;
+  var api=window.SVMBackend,profile=api&&api.profile,all=['Personal','EV','Commercial','LMM'],role=String(profile&&profile.designation||'').trim().toLowerCase();
+  if(profile&&(profile.is_super_admin||['super admin','admin','general manager'].indexOf(role)>=0))return all;
   var assigned=profile&&Array.isArray(profile.department_access)&&profile.department_access.length?profile.department_access:[profile&&profile.department].filter(Boolean);
   return all.filter(function(d){return assigned.some(function(x){return String(x).trim().toLowerCase()===d.toLowerCase()})});
  }
