@@ -2469,11 +2469,11 @@ function isDiscountChargeRow(r){
 function calc(){
  let subtotal=0,discount=0;
  charges.querySelectorAll('.charge-row').forEach(r=>{
-  const val=Math.max(0,Number(r.querySelector('.amount')?.value)||0);
+  const val=Math.max(0,Math.round(Number(r.querySelector('.amount')?.value)||0));
   subtotal+=val;
  });
  quoteDiscounts.querySelectorAll('.charge-row').forEach(r=>{
-  discount+=Math.max(0,Number(r.querySelector('.amount')?.value)||0);
+  discount+=Math.max(0,Math.round(Number(r.querySelector('.amount')?.value)||0));
  });
  const total=Math.max(0,subtotal-discount);
  document.getElementById('subtotal').textContent=money(subtotal);
@@ -2503,12 +2503,12 @@ function getQuotePayload(){
  // Save normal charges first, then exactly the two fixed discount rows.
  charges.querySelectorAll('.charge-row').forEach(r=>{
   const name=(r.querySelector('.amount')?.dataset.charge||r.querySelector('.q-charge-name')?.textContent||r.querySelector('.q-charge-name')?.value||r.querySelector('select')?.value||r.querySelector('.q-charge-editable')?.value||'Charge').trim();
-  const amount=Math.max(0,Number(r.querySelector('.amount')?.value)||0);
+  const amount=Math.max(0,Math.round(Number(r.querySelector('.amount')?.value)||0));
   items.push({name,amount,discount:false,custom:r.dataset.customCharge==='true'});
  });
  const discountRows=[...quoteDiscounts.querySelectorAll('.discount-charge')];
  [['LESS RETAIL OFFER',0],['LESS EXCHANGE OFFER',1]].forEach(([name,i])=>{
-  const amount=Math.max(0,Number(discountRows[i]?.querySelector('.amount')?.value)||0);
+  const amount=Math.max(0,Math.round(Number(discountRows[i]?.querySelector('.amount')?.value)||0));
   items.push({name,amount,discount:true,custom:false});
  });
  const amountWords=numberWordsIndian(totals.total);
@@ -2824,7 +2824,7 @@ function getQuotePayload(){
  charges.querySelectorAll('.charge-row').forEach(r=>{const input=r.querySelector('.amount');const name=r.querySelector('.q-charge-name')?.value?.trim()||r.querySelector('.q-charge-name')?.textContent.trim()||r.querySelector('select')?.value||input?.dataset?.charge||'Other';items.push({name,amount:Number(input?.value)||0,discount:isDiscountChargeRow(r)})});
  const discountRows=[...document.querySelectorAll('#quoteDiscounts .discount-charge')];
  [['LESS RETAIL OFFER',0],['LESS EXCHANGE OFFER',1]].forEach(([name,index])=>{
-  const amount=Math.max(0,Number(discountRows[index]?.querySelector('.amount')?.value)||0);
+  const amount=Math.max(0,Math.round(Number(discountRows[index]?.querySelector('.amount')?.value)||0));
   items.push({name,amount,discount:true,custom:false});
  });
  const v=id=>document.getElementById(id)?.value.trim()||'';
@@ -2935,20 +2935,22 @@ function quoteFindPriceMatch(){
 }
 function quoteApplyPriceList(selectedMatch){
  const match=selectedMatch||quoteFindPriceMatch();if(!match)return false;
- const details=Array.isArray(match.components)?match.components:(Array.isArray(match.other_data?.components)?match.other_data.components:[]);
+ const wholeRupees=value=>{const n=Number(value||0);return Number.isFinite(n)?Math.round(n):0;};
+ const sourceDetails=Array.isArray(match.components)?match.components:(Array.isArray(match.other_data?.components)?match.other_data.components:[]);
+ const details=sourceDetails.map(part=>({...part,value:wholeRupees(part?.value)}));
  const isEv=String(match.department||currentQuoteDepartment||'').toUpperCase()==='EV';
  const rows=[];
  const isCommercial=String(match.department||currentQuoteDepartment||'').toUpperCase()==='COMMERCIAL';
  const accessoriesComponent=details.find(p=>/accessor(?:y|ies)(?:\s+kit)?|^asse$/i.test(String(p?.label||'')));
- const accessoriesPrice=Number(accessoriesComponent?.value||0);
- const consumerScheme=Number(details.find(p=>/consumer\s*scheme/i.test(String(p?.label||'')))?.value||match.other_data?.consumerScheme||0);
- const insuranceOptions=isCommercial?details.filter(p=>/(?:insurance|^ins\b)/i.test(String(p?.label||''))&&!/taxi/i.test(String(p?.label||''))&&Number(p.value)>0).map(p=>({label:String(p.label).trim(),value:Number(p.value)})):[];
+ const accessoriesPrice=wholeRupees(accessoriesComponent?.value);
+ const consumerScheme=wholeRupees(details.find(p=>/consumer\s*scheme/i.test(String(p?.label||'')))?.value??match.other_data?.consumerScheme??0);
+ const insuranceOptions=isCommercial?details.filter(p=>/(?:insurance|^ins\b)/i.test(String(p?.label||''))&&!/taxi/i.test(String(p?.label||''))&&Number(p.value)>0).map(p=>({label:String(p.label).trim(),value:wholeRupees(p.value)})):[];
  const hasLabel=(re)=>rows.some(x=>re.test(x.label));
  if(isEv){
   const a=details.find(p=>/vehicle\s*price\s*\(\s*A\s*\)/i.test(String(p.label||'')));
   const b=details.find(p=>/charger\s*price\s*\(\s*B\s*\)/i.test(String(p.label||'')));
   const ab=details.find(p=>/ex[-\s]*showroom.*A\s*\+\s*B/i.test(String(p.label||'')))||details.find(p=>/^A\s*\+\s*B$/i.test(String(p.label||'').trim()));
-  const combined=ab?Number(ab.value||0):(Number(a?.value||0)+Number(b?.value||0));
+  const combined=wholeRupees(ab?ab.value:(wholeRupees(a?.value)+wholeRupees(b?.value)));
   rows.push({label:'EX-SHOWROOM PRICE (A+B)',value:combined});
  }
  details.forEach(part=>{
@@ -2972,10 +2974,10 @@ function quoteApplyPriceList(selectedMatch){
  }
  if(!rows.length){
   rows.push(
-   {label:'Ex-Showroom Price',value:Number(match.exShowroom??match.ex_showroom??0)},
-   {label:'TCS',value:Number(match.tcs??match.other_data?.tcs??0)},
-   {label:'Insurance',value:Number(match.insurance??match.other_data?.insurance??0)},
-   {label:'Road Tax + Registration',value:Number(match.rto??match.other_data?.rto??0)}
+   {label:'Ex-Showroom Price',value:wholeRupees(match.exShowroom??match.ex_showroom??0)},
+   {label:'TCS',value:wholeRupees(match.tcs??match.other_data?.tcs??0)},
+   {label:'Insurance',value:wholeRupees(match.insurance??match.other_data?.insurance??0)},
+   {label:'Road Tax + Registration',value:wholeRupees(match.rto??match.other_data?.rto??0)}
   );
  }
  const accessories={label:'Accessories Kit',value:accessoriesPrice};
@@ -2993,11 +2995,11 @@ function quoteApplyPriceList(selectedMatch){
   const name=document.createElement('div');name.className='q-charge-name';name.textContent=String(part.label||'Other').trim();
   const wrap=document.createElement('div');wrap.className='amount-wrap';
   const currency=document.createElement('span');currency.textContent='₹';
-  const input=document.createElement('input');input.className='amount';input.type='text';input.inputMode='decimal';input.placeholder='0.00';input.value=Number(part.value||0).toFixed(2);input.dataset.charge=String(part.label||'Other');
+  const input=document.createElement('input');input.className='amount';input.type='text';input.inputMode='decimal';input.placeholder='0.00';input.value=wholeRupees(part.value).toFixed(2);input.dataset.charge=String(part.label||'Other');
   if(Array.isArray(part.insuranceOptions)&&part.insuranceOptions.length>1){
    const selector=document.createElement('select');selector.className='q-insurance-option';selector.setAttribute('aria-label','Select insurance option');
    part.insuranceOptions.forEach((option,index)=>{const opt=document.createElement('option');opt.value=String(option.value);opt.textContent=option.label+' · '+money(option.value);selector.appendChild(opt);if(index===0)opt.selected=true;});
-   selector.addEventListener('change',()=>{const selected=part.insuranceOptions[selector.selectedIndex];if(!selected)return;input.value=selected.value.toFixed(2);input.dataset.charge='Insurance ('+selected.label+')';name.firstChild.textContent='INSURANCE · '+selected.label;calc();});
+   selector.addEventListener('change',()=>{const selected=part.insuranceOptions[selector.selectedIndex];if(!selected)return;input.value=wholeRupees(selected.value).toFixed(2);input.dataset.charge='Insurance ('+selected.label+')';name.firstChild.textContent='INSURANCE · '+selected.label;calc();});
    name.textContent='INSURANCE · '+part.insuranceOptions[0].label;input.dataset.charge='Insurance ('+part.insuranceOptions[0].label+')';name.appendChild(selector);
   }
   wrap.append(currency,input);row.append(number,name,wrap);
@@ -3056,6 +3058,6 @@ quoteDiscounts.addEventListener('change',calc);
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1"></script>
-<script src="./backend/supabase-runtime.js?v=quotation-number-customer-suffix-20261212"></script>
-<script src="./backend/price-list-module.js?v=quotation-number-customer-suffix-20261212"></script>
+<script src="./backend/supabase-runtime.js?v=price-list-whole-rupees-20261212"></script>
+<script src="./backend/price-list-module.js?v=price-list-whole-rupees-20261212"></script>
 </body></html>
