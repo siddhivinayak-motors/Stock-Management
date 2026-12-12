@@ -1768,7 +1768,7 @@
       const button=$('svPermissionSave');button.disabled=true;button.textContent='Saving…';
       try{
         const workspaceModules=[...new Set([...wrap.querySelectorAll('input[name="employee_module"]:checked')].map(x=>x.value))];
-        const departments=[...new Set([...wrap.querySelectorAll('input[name="employee_department"]:checked')].map(x=>x.value))];
+        const departments=[...new Set([...wrap.querySelectorAll('input[name="employee_department"]:checked')].filter(x=>!x.disabled).map(x=>x.value))];
         const modules=[...new Set([...workspaceModules,...(departments.length?['stock_register','stock_hold_management','quotation_management']:[])])];
         const dashboard_shortcuts=[...new Set([...wrap.querySelectorAll('input[name="employee_shortcut"]:checked')].map(x=>x.value))];
         const {data:{session}}=await db().auth.getSession();
