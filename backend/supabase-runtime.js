@@ -1924,21 +1924,60 @@
       notify('Secure database backup downloaded successfully.');
     }catch(e){console.error(e);notify(e.message||'Database backup failed.');}
   };
-  window.appRestore = async () => {
+  async function uploadAndValidateRestore(mode,files){
+    const bucket='svm-backup-restore-staging';
+    const storage=db().storage.from(bucket);
+    const paths=[];
+    try{
+      for(const file of files){
+        const safeName=String(file.name||'backup.xlsx').replace(/[^a-zA-Z0-9._-]+/g,'_').slice(-100);
+        const path=currentUser.id+'/'+Date.now()+'-'+Math.random().toString(36).slice(2,10)+'-'+safeName;
+        const contentType=file.type||(file.name.toLowerCase().endsWith('.zip')?'application/zip':file.name.toLowerCase().endsWith('.xls')?'application/vnd.ms-excel':'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet');
+        const {data,error}=await storage.upload(path,file,{upsert:false,contentType});
+        if(error)throw new Error(error.message||'Unable to upload the selected restore file.');
+        paths.push(data?.path||path);
+      }
+      const {data:preview,error:previewError}=await db().functions.invoke('business-restore',{body:{mode,storagePaths:paths,validateOnly:true}});
+      if(previewError)throw new Error(previewError.message||'Backup validation failed.');
+      if(!preview?.validated)throw new Error(preview?.error||'Backup validation failed. No data was changed.');
+      return {preview,paths,storage};
+    }catch(error){
+      if(paths.length){try{await storage.remove(paths);}catch(_e){}}
+      throw error;
+    }
+  }
+  window.appRestore = async (mode) => {
+    let uploaded=null;
     try{
       if(!resetIsSuperAdmin())throw new Error('Database Restore is reserved for the active Super Admin.');
-      const file=$('backupFile')?.files?.[0];
-      if(!file)throw new Error('Select a database backup JSON file first.');
-      const payload=JSON.parse(await file.text());
-      if(payload.format!=='SVM-SUPABASE-BUSINESS-BACKUP'||payload.version!==1||payload.backupScope!=='all_departments'||!payload.tables){
-        throw new Error('Invalid backup. Restore accepts only a supported full-system backup.');
-      }
-      const rowCount=Number(payload.totalRows||0);
-      if(!confirm('Full-system merge restore preview\\nBackup date: '+(payload.createdAt||'Unknown')+'\\nDepartments: '+(payload.departmentScope||[]).join(', ')+'\\nRows: '+rowCount+'\\n\\nExisting rows with matching primary keys may be updated. Records absent from the backup will NOT be deleted. Continue?'))return;
+      if(!['zip','excel'].includes(mode))throw new Error('Choose ZIP Backup Restore or Excel Restore.');
+      const input=mode==='zip'?$('backupZipFile'):$('backupExcelFiles');
+      const files=[...(input?.files||[])];
+      if(!files.length)throw new Error(mode==='zip'?'Select the downloaded ZIP backup file.':'Select at least one Excel workbook.');
+      if(mode==='zip'&&(files.length!==1||!files[0].name.toLowerCase().endsWith('.zip')))throw new Error('Select exactly one ZIP backup file.');
+      if(mode==='excel'&&files.some(f=>!(/\.xlsx?$/i).test(f.name)))throw new Error('Excel Restore accepts .xlsx or .xls files only.');
+      if(files.length>15)throw new Error('Select no more than 15 Excel workbooks at once.');
+      const totalBytes=files.reduce((sum,f)=>sum+Number(f.size||0),0);
+      if(totalBytes>100*1024*1024)throw new Error('Selected restore files must total 100 MB or less.');
+      if(!confirm('The selected file(s) will be securely uploaded for validation. No database records will change during validation. Continue?'))return;
+      uploaded=await uploadAndValidateRestore(mode,files);
+      const p=uploaded.preview;
+      const tableSummary=(p.tableNames||[]).map(name=>name+': '+Number(p.rowCounts?.[name]||0)).join('\n');
+      const previewText='Restore validation successful\nMode: '+(mode==='zip'?'Full ZIP Backup':'Selected Excel workbooks')+
+        '\nRestore type: '+(p.fullBackup?'Full backup merge':'Selected data merge')+
+        '\nTables: '+(p.tableNames||[]).length+'\nTotal records: '+Number(p.restoredRows||0)+
+        '\n\n'+tableSummary+
+        '\n\nMatching records will be updated and new records added. Records missing from the selected backup will NOT be deleted. Continue?';
+      if(!confirm(previewText))return;
       if(prompt('Type RESTORE to confirm this database operation:')!=='RESTORE')throw new Error('Restore cancelled. Confirmation text did not match.');
-      const result=await restoreBusinessBackup(payload);
-      notify('Restore completed: '+Number(result.rows_inserted_or_updated||0)+' rows inserted or updated. Reload the application to refresh data.');
+      const {data,error}=await db().functions.invoke('business-restore',{body:{mode,storagePaths:uploaded.paths,confirm:true}});
+      if(error)throw new Error(error.message||'Database restore request failed.');
+      if(!data||data.success!==true)throw new Error(data?.error||data?.message||'Database restore did not complete.');
+      notify('Restore completed: '+Number(data.rows_inserted_or_updated||0)+' rows inserted or updated. Reload the application to refresh data.');
     }catch(e){console.error(e);notify(e.message||'Database restore failed.');}
+    finally{
+      if(uploaded?.paths?.length){try{await uploaded.storage.remove(uploaded.paths);}catch(e){console.warn('Temporary restore file cleanup failed.',e);}}
+    }
   };
   const resetLabels={
     'personal.stock':'Personal · Stock Register','personal.holds':'Personal · Stock Hold Management','personal.quotations':'Personal · Quotations','personal.price_list':'Personal · Price List','personal.excel_upload':'Personal · Excel Upload History',
