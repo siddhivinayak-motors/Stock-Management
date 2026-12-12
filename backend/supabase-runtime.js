@@ -1801,18 +1801,15 @@
   }
   async function renderEmployees(){
     if(!has('employee_management','view')&&!currentProfile?.is_super_admin) return;
-    let rows=[],from=0,chunk=1000;
-    while(true){
-      const part=await call(db().from('profiles').select('*').order('full_name').range(from,from+chunk-1));
-      rows.push(...part);if(part.length<chunk)break;from+=chunk;
-    }
+    // Filter the already-loaded employee list locally; do not refetch on every keystroke.
+    let rows=Array.isArray(window.svEmployees)?[...window.svEmployees]:[];
     const section=$('view-employees');if(!section)return;
     rows=rows.filter(p=>!p.deleted_at);
     rows=rows.filter(p=>p.user_id===currentUser?.id||canManageEmployeeTarget(p));
     const designationFilter=section.querySelector('#svEmployeeDesignationFilter')?.value||'';
     const cityFilter=section.querySelector('#svEmployeeCityFilter')?.value||'';
     const searchTerm=String(section.querySelector('#svEmployeeSearch')?.value||'').trim().toLowerCase();
-    const searchDigits=searchTerm.replace(/\\D/g,'');
+    const searchDigits=searchTerm.replace(/\D/g,'');
     if(String(currentProfile?.designation||'').trim()==='Manager'){
       const managerDepartments=new Set(allowedDepartmentList().map(x=>String(x).toLowerCase()));
       const managerCity=String(currentProfile?.city||'').trim().toLowerCase();
@@ -1835,10 +1832,11 @@
     if(designationFilter)rows=rows.filter(p=>(p.is_super_admin?'Super Admin':(p.designation||''))===designationFilter);
     if(cityFilter)rows=rows.filter(p=>p.city===cityFilter);
     if(searchTerm)rows=rows.filter(p=>{
-      const name=String(p.full_name||'').toLowerCase();
-      const phone=String(p.phone||'').toLowerCase();
-      const phoneDigits=phone.replace(/\\D/g,'');
-      return name.includes(searchTerm)||phone.includes(searchTerm)||(searchDigits&&phoneDigits.includes(searchDigits));
+      const name=String(p.full_name||p.name||'').trim().toLowerCase().replace(/\s+/g,' ');
+      const phone=String(p.phone||'').trim();
+      const phoneDigits=phone.replace(/\D/g,'');
+      const normalizedQuery=searchTerm.replace(/\s+/g,' ');
+      return name.includes(normalizedQuery)||phone.toLowerCase().includes(searchTerm)||(searchDigits.length>0&&phoneDigits.includes(searchDigits));
     });
     const cards=section.querySelectorAll('.stat-grid .stat-value');
     if(cards[0])cards[0].textContent=rows.length;
@@ -2892,7 +2890,7 @@ th{background:#f0f2f4;font-weight:700}
     const logout=$('logoutBtn');if(logout){logout.addEventListener('click',e=>{e.preventDefault();e.stopImmediatePropagation();signOut().catch(err=>notify(err.message));},true);}
     // holdRender already queries and renders Supabase directly; do not wrap it via loadHolds (would recurse).
     window.holdDecision=(id,decision)=>decideHold(id,decision).catch(e=>notify(e.message));
-    window.SVMBackend={client:()=>db(),get user(){return currentUser;},get profile(){return currentProfile;},has,allowedDepartments:allowedDepartmentList,canAccessDepartment:department=>allowedDepartmentList().some(d=>String(d).trim().toLowerCase()===String(department||'').trim().toLowerCase()),downloadBackup:downloadBusinessBackup,restoreBackup:restoreBusinessBackup,signOut,changeOwnPassword,loadVehicles,saveVehicle,updateVehicle,markVehicleRetail,deleteVehicle,saveQuotation,loadQuotations,publishPriceList,loadPriceLists,loadEmployees,refreshEmployees:renderEmployees,loadAudit,loadImportHistory,loadQuoteCompanySettings,applyQuoteCompanyDetails,refreshQuotationSalesConsultants,audit};
+    window.SVMBackend={client:()=>db(),get user(){return currentUser;},get profile(){return currentProfile;},has,allowedDepartments:allowedDepartmentList,canAccessDepartment:department=>allowedDepartmentList().some(d=>String(d).trim().toLowerCase()===String(department||'').trim().toLowerCase()),downloadBackup:downloadBusinessBackup,restoreBackup:restoreBusinessBackup,signOut,changeOwnPassword,loadVehicles,saveVehicle,updateVehicle,markVehicleRetail,deleteVehicle,saveQuotation,loadQuotations,publishPriceList,loadPriceLists,loadEmployees,refreshEmployees:loadEmployees,filterEmployees:renderEmployees,loadAudit,loadImportHistory,loadQuoteCompanySettings,applyQuoteCompanyDetails,refreshQuotationSalesConsultants,audit};
     window.SVMBackend.loadOtfManagement=loadOtfManagement;
     window.dispatchEvent(new Event('svm:ready'));
   }
