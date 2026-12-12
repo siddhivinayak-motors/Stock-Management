@@ -125,13 +125,13 @@
    if(!model)continue;
    var ex=value(row,'ex');
    if(ex===null||ex<=0){skipped++;continue;}
-   var rto=value(row,'rto')||0,ins0=value(row,'ins0')||0,insWithDis=value(row,'insWithDis'),exe=value(row,'exe')||0,rsa=value(row,'rsa')||0,bmc=value(row,'bmc')||0,tcs=value(row,'tcs')||0,accessories=value(row,'accessories')||0,consumerScheme=value(row,'consumerScheme')||0,total=value(row,'total');
-   if(total===null){total=ex+rto+ins0+exe+rsa+bmc+tcs+accessories;calculated++;}
+   var rto=value(row,'rto')||0,ins0=value(row,'ins0')||0,insWithDis=value(row,'insWithDis'),exe=value(row,'exe')||0,rsa=value(row,'rsa')||0,bmc=value(row,'bmc')||0,tcs=value(row,'tcs')||0,accessories=value(row,'accessories')||0,consumerScheme=value(row,'consumerScheme')||0,total=value(row,'total'),totalCalculatedFallback=false;
+   if(total===null){total=ex+rto+ins0+exe+rsa+bmc+tcs+accessories;calculated++;totalCalculatedFallback=true;}
    var components=[];
    ['ex','rto','ins0','insWithDis','exe','rsa','bmc','tcs','accessories','total','consumerScheme'].forEach(function(key){
     var v=value(row,key);if(v!==null)components.push({label:labels[key],value:v});
    });
-   items.push({department:'Commercial',vehicle:model,variant:'',colour:'',exShowroom:ex,rto:rto,other:exe+rsa+bmc+accessories,onRoadTotal:total,tcs:tcs,insurance:ins0,insuranceWithDiscount:insWithDis,consumerScheme:consumerScheme,components:components,sourceFile:fileName,sourceSheet:sheetName,sourceTitle:clean((rows[0]||[])[0]||''),commercialPriceList:true,totalCalculatedFallback:calculated>0});
+   items.push({department:'Commercial',vehicle:model,variant:'',colour:'',exShowroom:ex,rto:rto,other:exe+rsa+bmc+accessories,onRoadTotal:total,tcs:tcs,insurance:ins0,insuranceWithDiscount:insWithDis,consumerScheme:consumerScheme,components:components,sourceFile:fileName,sourceSheet:sheetName,sourceTitle:clean((rows[0]||[])[0]||''),commercialPriceList:true,totalCalculatedFallback:totalCalculatedFallback});
   }
   return {items:items,warning:items.length?'':'No valid Commercial model rows found',skippedRows:skipped,calculatedTotals:calculated};
  }
@@ -258,6 +258,7 @@
  function mountDepartmentUploadControls(){
   var page=$('view-price-list'),head=page&&page.querySelector('.page-head'),button=$('plUploadButton');
   if(!page||!head||!button||$('plDepartmentUploadPanel'))return;
+  var departmentHeader=page.querySelector('.pl-preview-table thead th:nth-child(4)');if(departmentHeader)departmentHeader.textContent='Department';
   button.textContent='＋  Upload Price List';
   button.onclick=function(){var panel=$('plDepartmentUploadPanel');if(panel)panel.style.display=panel.style.display==='none'?'':'none';};
   var panel=document.createElement('div');panel.id='plDepartmentUploadPanel';panel.className='card';
@@ -283,7 +284,7 @@
   if($('plUploadButton')&&window.SVMBackend&&!window.SVMBackend.has('price_list_management','create'))$('plUploadButton').style.display='none';
   render();if(window.SVMBackend)refresh().catch(function(e){status(e.message,true)});
  }
- window.plStockFilterChanged=stockFilterChanged;window.plResetFilters=resetFilters;window.plRender=render;window.plRefresh=refresh;window.plPreview=preview;window.plPublish=publish;window.plCancelPreview=cancelPreview;
+ window.plStockFilterChanged=stockFilterChanged;window.plResetFilters=resetFilters;window.plRender=render;window.plRefresh=refresh;window.plPreview=function(){var panel=$('plDepartmentUploadPanel');if(panel)panel.style.display='';};window.plPublish=publish;window.plCancelPreview=cancelPreview;
  window.addEventListener('svm:ready',setup);
  if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',function(){if(window.SVMBackend)setup()},{once:true});else if(window.SVMBackend)setup();
 })();
