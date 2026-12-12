@@ -176,7 +176,7 @@
  }
  function populateFilters(){
   var departments=allowedDepartments(),dept=$('plDepartmentFilter')?.value||'',rows=departmentRows(),model=$('plStockVehicle')?.value||'',models=unique(rows.map(function(r){return clean(r.vehicle)}));
-  fillSelect($('plDepartmentFilter'),departments,'All permitted departments',function(v){return ({Personal:'Personal Vehicle',EV:'Electric Vehicle',Commercial:'Commercial Vehicle',LMM:'LLM Vehicles'})[v]||v});
+  fillSelect($('plDepartmentFilter'),departments,'All permitted departments',function(v){return ({Personal:'Personal Vehicle',EV:'Electric Vehicle',Commercial:'Commercial Vehicle',LMM:'LMM Vehicles'})[v]||v});
   if(dept&&departments.indexOf(dept)>=0)$('plDepartmentFilter').value=dept;
   rows=departmentRows();models=unique(rows.map(function(r){return clean(r.vehicle)}));
   fillSelect($('plStockVehicle'),models,'All vehicles');if(model&&models.indexOf(model)>=0)$('plStockVehicle').value=model;
@@ -266,7 +266,7 @@
   var panel=document.createElement('div');panel.id='plDepartmentUploadPanel';panel.className='card';
   panel.style.cssText='display:none;margin:0 0 16px;padding:16px 18px;';
   panel.innerHTML='<div style="font-weight:750;margin-bottom:4px">Upload by Department</div><div class="card-desc" style="margin-bottom:14px">Choose the matching department. Each file will be validated and saved only to that department.</div><div id="plDepartmentUploadGrid" style="display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px">'+
-   ['Personal','EV','Commercial','LMM'].map(function(dept){var label=({Personal:'Personal Vehicle',EV:'Electric Vehicle',Commercial:'Commercial Vehicle',LLM:'LLM Vehicles'})[dept];return '<div class="pl-dept-upload-card" style="border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:8px"><div><div style="font-weight:700;font-size:13px">'+label+'</div><div style="font-size:11px;color:var(--muted);margin-top:3px">Excel .xlsx / .xls</div></div><button class="btn primary" type="button" data-pl-upload-dept="'+dept+'">Choose File</button><input id="plDeptFile'+dept+'" type="file" accept=".xlsx,.xls" hidden></div>';}).join('')+
+   ['Personal','EV','Commercial','LMM'].map(function(dept){var label=({Personal:'Personal Vehicle',EV:'Electric Vehicle',Commercial:'Commercial Vehicle',LMM:'LMM Vehicles'})[dept];return '<div class="pl-dept-upload-card" style="border:1px solid var(--line);border-radius:10px;padding:12px;display:flex;align-items:center;justify-content:space-between;gap:8px"><div><div style="font-weight:700;font-size:13px">'+label+'</div><div style="font-size:11px;color:var(--muted);margin-top:3px">Excel .xlsx / .xls</div></div><button class="btn primary" type="button" data-pl-upload-dept="'+dept+'">Choose File</button><input id="plDeptFile'+dept+'" type="file" accept=".xlsx,.xls" hidden></div>';}).join('')+
    '</div>';
   head.insertAdjacentElement('afterend',panel);
   panel.querySelectorAll('[data-pl-upload-dept]').forEach(function(btn){btn.addEventListener('click',function(){var dept=btn.getAttribute('data-pl-upload-dept');$('plDeptFile'+dept).click();});});

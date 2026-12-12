@@ -97,6 +97,9 @@
   const $ = id => document.getElementById(id);
   const notify = msg => { if (typeof window.toast === 'function') window.toast(msg); else console.info(msg); };
   const esc = v => String(v ?? '').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+  // App uses LMM; legacy quotation, OTF, hold and price-list tables store LLM.
+  const toDatabaseDepartment = department => String(department||'').trim().toUpperCase()==='LMM'?'LLM':department;
+  const toAppDepartment = department => String(department||'').trim().toUpperCase()==='LLM'?'LMM':department;
 
   const QUOTE_COMPANY_DEFAULTS = {
     pan:'AAMCS1007J',gstin:'24AAMCS1007J1ZI',
@@ -186,8 +189,10 @@
   function canSubmitStockHoldRole(){return STOCK_HOLD_ROLES.has(String(currentProfile?.designation||''));}
   function canManageHolds(){return roleLevel()>=70;}
   function canUploadAllCommonExcelDepartments(){
+    // Only organization-wide roles bypass assigned department scope. Managers and HR
+    // may upload only the departments explicitly assigned to their profiles.
     const role=String(currentProfile?.designation||'').trim().toLowerCase();
-    return !!currentProfile?.is_super_admin || ['super admin','admin','general manager','manager','hr'].includes(role);
+    return !!currentProfile?.is_super_admin || ['super admin','admin','general manager'].includes(role);
   }
   function allowedDepartmentList(){
     // Super Admin, Admin and General Manager have organization-wide department access.
@@ -198,7 +203,8 @@
     const assigned=Array.isArray(currentProfile?.department_access)&&currentProfile.department_access.length
       ?currentProfile.department_access
       :[currentProfile?.department].filter(Boolean);
-    return valid.filter(d=>assigned.some(x=>String(x).trim().toLowerCase()===d.toLowerCase()));
+    const canonical=x=>String(x||'').trim().toUpperCase()==='LLM'?'LMM':String(x||'').trim();
+    return valid.filter(d=>assigned.some(x=>canonical(x).toLowerCase()===d.toLowerCase()));
   }
   async function refreshIdentity() {
     const {data:{user},error}=await db().auth.getUser();
@@ -430,7 +436,7 @@
       const part=await call(db().from('stock_holds').select('*').order('created_at',{ascending:false}).range(from,from+chunk-1));
       rows.push(...part);if(part.length<chunk)break;from+=chunk;
     }
-    window.holdItems=rows;
+    window.holdItems=rows.map(row=>({...row,department:toAppDepartment(row.department)}));
     if(typeof window.holdRender==='function') window.holdRender();
   }
   async function submitHold() {
@@ -440,7 +446,7 @@
     if(!allowedDepartmentList().includes(selectedDepartment)) throw new Error('You do not have access to this department.');
     const vehicle=$('holdVehicle').value.trim(),vin=$('holdVin').value.trim(),reason=$('holdReason').value.trim();
     if(!vehicle||!vin||!reason) throw new Error('Vehicle, VIN/Chassis and reason are required');
-    await call(db().from('stock_holds').insert({department:$('holdDept').value,vehicle,variant:$('holdVariant').value,vin,executive:$('holdExecutive').value||'Not specified',reason,created_by:currentUser.id}));
+    await call(db().from('stock_holds').insert({department:toDatabaseDepartment(selectedDepartment),vehicle,variant:$('holdVariant').value,vin,executive:$('holdExecutive').value||'Not specified',reason,created_by:currentUser.id}));
     await loadHolds();['holdVehicle','holdVin','holdVariant','holdExecutive','holdReason'].forEach(id=>$(id).value='');notify('Hold request submitted.');
   }
   async function decideHold(id,decision) {
@@ -754,7 +760,7 @@
       contactMobile=normalized;
     }
     const row=await call(db().from('quotations').insert({
-      quote_number:q.no,department:q.department,quote_date:q.date,customer_name:q.customer,phone:q.phone,address:q.address,customer_gstin:q.customerGstin||null,sales_mobile:q.salesMobile||null,
+      quote_number:q.no,department:toDatabaseDepartment(q.department),quote_date:q.date,customer_name:q.customer,phone:q.phone,address:q.address,customer_gstin:q.customerGstin||null,sales_mobile:q.salesMobile||null,
       vehicle_count:Number(q.vehicleNos||1),hypo:q.hypo,model:q.model,variant:q.variant,colour:q.colour,
       sales_person:q.salesPerson,contact_person:contactPerson,contact_mobile:contactMobile,
       email:QUOTE_COMPANY_DEFAULTS.email,branch_address:QUOTE_COMPANY_DEFAULTS.branch_address,
@@ -774,7 +780,7 @@
     const organizationWide=currentProfile?.is_super_admin===true||['super admin','admin','general manager','manager'].includes(role);
     const out=[];let from=0,chunk=500;
     while(true){
-      let query=db().from('quotations').select('*,quotation_items(*)').eq('department',department);
+      let query=db().from('quotations').select('*,quotation_items(*)').eq('department',toDatabaseDepartment(department));
       // Individual employees see only their own quotations. Manager visibility is
       // scoped by city + assigned department in Supabase RLS; Admin/GM see all.
       if(!organizationWide) query=query.eq('created_by',currentUser.id);
@@ -788,7 +794,7 @@
   // --- Bind the existing screens and controls to persistent Supabase records ---
   const moduleEnum = (label) => MODULES[label] || label;
   const toQuoteView = (row) => ({
-    id:row.id,no:row.quote_number,department:row.department,customer:row.customer_name,phone:row.phone||'',creatorCity:row.creator_city||'',
+    id:row.id,no:row.quote_number,department:toAppDepartment(row.department),customer:row.customer_name,phone:row.phone||'',creatorCity:row.creator_city||'',
     address:row.address||'',customerGstin:row.customer_gstin||'',salesMobile:row.sales_mobile||'',vehicleNos:String(row.vehicle_count??1),hypo:row.hypo||'',
     model:row.model||'',variant:row.variant||'',colour:row.colour||'',
     vehicle:[row.model,row.variant].filter(Boolean).join(' · '),createdAt:row.created_at||null,
@@ -1473,7 +1479,7 @@
     const field=(label,value)=>'<label style="display:block;font-size:13px;color:#526174">'+label+'<input class="field" value="'+esc(value||'—')+'" readonly style="width:100%;margin-top:4px;background:#f6f8fb"></label>';
     wrap.innerHTML='<form id="svStockHoldForm" style="width:min(680px,100%);max-height:92vh;overflow:auto;background:#fff;padding:22px;border-radius:14px;color:#253140"><h3 style="margin:0 0 6px">Customer Vehicle Hold Request</h3><p style="font-size:13px;color:#64748b;margin:0 0 14px">Vehicle details are filled automatically. Enter customer details to send approval request.</p><div style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:9px">'+field('Department',vehicle.department)+field('Chassis Number',vehicle.chassis_number)+field('Model',vehicle.model)+field('Variant',vehicle.variant)+field('Colour',vehicle.colour)+field('Seating',vehicle.seating)+field('Manufacturing Year',vehicle.manufacturing_year)+field('Vehicle Status',vehicle.status)+'</div><div style="display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px"><label style="font-size:13px;font-weight:650">Customer Name *<input required name="customer_name" class="field" maxlength="120" style="width:100%;margin-top:4px" placeholder="Enter customer full name"></label><label style="font-size:13px;font-weight:650">Customer Mobile *<input required name="customer_mobile" type="tel" inputmode="numeric" pattern="[0-9]{10}" maxlength="10" class="field" style="width:100%;margin-top:4px" placeholder="10-digit mobile number"></label></div><label style="display:block;margin:12px 0;font-size:13px;font-weight:650">Reason / Booking Note *<textarea required name="reason" class="field" rows="3" style="width:100%" placeholder="Enter booking or hold details"></textarea></label><div id="svStockHoldError" style="color:#c51c2a;font-size:12px"></div><div style="display:flex;justify-content:flex-end;gap:8px"><button type="button" id="svStockHoldCancel" class="btn">Cancel</button><button type="submit" class="btn" style="background:#dc2626;color:#fff">Send for Approval</button></div></form>';
     document.body.appendChild(wrap);$('svStockHoldCancel').onclick=()=>wrap.remove();
-    $('svStockHoldForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button[type=submit]');b.disabled=true;try{const values=Object.fromEntries(new FormData(e.target).entries());const mobile=String(values.customer_mobile||'').replace(/\D/g,'');if(!/^[0-9]{10}$/.test(mobile))throw new Error('Enter a valid 10-digit customer mobile number.');await call(db().from('stock_holds').insert({vehicle_id:vehicle.id,department:vehicle.department,vehicle:vehicle.model,variant:[vehicle.variant,vehicle.colour].filter(Boolean).join(' / '),vin:vehicle.chassis_number,executive:currentProfile?.full_name||currentUser.email,reason:values.reason.trim(),customer_name:values.customer_name.trim(),customer_mobile:mobile,created_by:currentUser.id}));await audit('stock_hold_management','create','Submitted customer vehicle hold request','stock_hold',null,{chassis_number:vehicle.chassis_number,department:vehicle.department,customer_name:values.customer_name.trim()});wrap.remove();notify('Customer hold request sent to Manager for approval.');}catch(ex){$('svStockHoldError').textContent=ex.message;b.disabled=false;}};
+    $('svStockHoldForm').onsubmit=async e=>{e.preventDefault();const b=e.target.querySelector('button[type=submit]');b.disabled=true;try{const values=Object.fromEntries(new FormData(e.target).entries());const mobile=String(values.customer_mobile||'').replace(/\D/g,'');if(!/^[0-9]{10}$/.test(mobile))throw new Error('Enter a valid 10-digit customer mobile number.');await call(db().from('stock_holds').insert({vehicle_id:vehicle.id,department:toDatabaseDepartment(vehicle.department),vehicle:vehicle.model,variant:[vehicle.variant,vehicle.colour].filter(Boolean).join(' / '),vin:vehicle.chassis_number,executive:currentProfile?.full_name||currentUser.email,reason:values.reason.trim(),customer_name:values.customer_name.trim(),customer_mobile:mobile,created_by:currentUser.id}));await audit('stock_hold_management','create','Submitted customer vehicle hold request','stock_hold',null,{chassis_number:vehicle.chassis_number,department:vehicle.department,customer_name:values.customer_name.trim()});wrap.remove();notify('Customer hold request sent to Manager for approval.');}catch(ex){$('svStockHoldError').textContent=ex.message;b.disabled=false;}};
   }
   function editVehicleDialog(vehicle){
     if(!vehicle||!canEditStockRole())return;
@@ -1711,9 +1717,9 @@
     syncImportHistoryMoreButton();
     try{
       const from=importHistoryOffset,to=from+IMPORT_HISTORY_PAGE_SIZE-1;
-      const rows=await call(db().from('stock_import_batches')
+      const rows=(await call(db().from('stock_import_batches')
         .select('id,file_name,department,imported_rows,skipped_rows,error_rows,created_by,created_at,uploader:profiles!stock_import_batches_created_by_fkey(full_name,designation)')
-        .order('created_at',{ascending:false}).range(from,to));
+        .order('created_at',{ascending:false}).range(from,to))).map(row=>({...row,department:toAppDepartment(row.department)}));
       renderImportHistoryRows(rows,!reset);
       importHistoryOffset+=rows.length;importHistoryHasMore=rows.length===IMPORT_HISTORY_PAGE_SIZE;
     }catch(error){
@@ -1763,7 +1769,7 @@
       const button=$('svPermissionSave');button.disabled=true;button.textContent='Saving…';
       try{
         const workspaceModules=[...new Set([...wrap.querySelectorAll('input[name="employee_module"]:checked')].map(x=>x.value))];
-        const departments=[...new Set([...wrap.querySelectorAll('input[name="employee_department"]:checked')].map(x=>x.value))];
+        const departments=[...new Set([...wrap.querySelectorAll('input[name="employee_department"]:checked')].filter(x=>!x.disabled).map(x=>x.value))];
         const modules=[...new Set([...workspaceModules,...(departments.length?['stock_register','stock_hold_management','quotation_management']:[])])];
         const dashboard_shortcuts=[...new Set([...wrap.querySelectorAll('input[name="employee_shortcut"]:checked')].map(x=>x.value))];
         const {data:{session}}=await db().auth.getSession();
@@ -1834,7 +1840,7 @@
         const part=await call(db().from('stock_holds').select('*').order('created_at',{ascending:false}).range(from,from+chunk-1));
         rows.push(...part);if(part.length<chunk)break;from+=chunk;
       }
-      holdItems=rows.map(x=>({...x,id:x.id,date:x.created_at,dept:x.department,approver:x.approver_id||'—',approvedAt:x.approved_at||'—'}));
+      holdItems=rows.map(x=>({...x,id:x.id,date:x.created_at,dept:toAppDepartment(x.department),approver:x.approver_id||'—',approvedAt:x.approved_at||'—'}));
       const permitted=allowedDepartmentList();
       const formDept=$('holdDept');
       if(formDept){const current=formDept.value;formDept.innerHTML=permitted.map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>').join('');if(permitted.includes(current))formDept.value=current;}
@@ -2070,7 +2076,7 @@
       renderRetailRows(retailReportRows);
       const fmt=x=>{const d=new Date(x+'T12:00:00');return d.toLocaleDateString('en-IN',{day:'2-digit',month:'short',year:'numeric'});};
       const period=$('retailPeriod');if(period)period.textContent=fmt(start)+' – '+fmt(end);
-      const desc=$('retailRegisterDescription');const deptLabels={Personal:'Personal Vehicle',EV:'EV – Electric Vehicles',Commercial:'Commercial Vehicle',LMM:'LLM Vehicles'};const deptText=chosenDept?(deptLabels[chosenDept]||chosenDept):'All Accessible Departments';if(desc)desc.textContent=approved.length+' approved records · '+deptText+' · '+start+' to '+end;const printHeading=$('retailPrintHeading');if(printHeading)printHeading.textContent='SIDDHIVINAYAK MAHINDRA · RETAIL REGISTER · Department: '+deptText+' · Report Period: '+start+' to '+end;
+      const desc=$('retailRegisterDescription');const deptLabels={Personal:'Personal Vehicle',EV:'EV – Electric Vehicles',Commercial:'Commercial Vehicle',LMM:'LMM Vehicles'};const deptText=chosenDept?(deptLabels[chosenDept]||chosenDept):'All Accessible Departments';if(desc)desc.textContent=approved.length+' approved records · '+deptText+' · '+start+' to '+end;const printHeading=$('retailPrintHeading');if(printHeading)printHeading.textContent='SIDDHIVINAYAK MAHINDRA · RETAIL REGISTER · Department: '+deptText+' · Report Period: '+start+' to '+end;
       const status=$('retailReportStatus');if(status)status.textContent=approved.length+' approved record(s)'+(canReviewRetail()?' · '+pending.length+' awaiting approval':'');
     }catch(e){
       console.error('Retail Register load failed:',e);
@@ -2285,7 +2291,7 @@
       $('retailPrint')?.addEventListener('click',()=>{window.print();});
       ['retailCustomer','retailExecutive'].forEach(id=>$(id)?.addEventListener('keydown',e=>{if(e.key==='Enter')loadRetailReport();}));
       const today=retailDateISO(new Date());$('retailDailyDate').value=today;$('retailWeekStart').value=today;$('retailMonth').value=today.slice(0,7);$('retailFrom').value=today;$('retailTo').value=today;
-      const dept=$('retailDepartment');if(dept){const allowed=allowedDepartmentList();const deptLabels={Personal:'Personal Vehicle',EV:'EV – Electric Vehicles',Commercial:'Commercial Vehicle',LMM:'LLM Vehicles'};dept.innerHTML='<option value="">All Accessible Departments</option>'+allowed.map(d=>'<option value="'+esc(d)+'">'+esc(deptLabels[d]||d)+'</option>').join('');}
+      const dept=$('retailDepartment');if(dept){const allowed=allowedDepartmentList();const deptLabels={Personal:'Personal Vehicle',EV:'EV – Electric Vehicles',Commercial:'Commercial Vehicle',LMM:'LMM Vehicles'};dept.innerHTML='<option value="">All Accessible Departments</option>'+allowed.map(d=>'<option value="'+esc(d)+'">'+esc(deptLabels[d]||d)+'</option>').join('');}
       updateRetailFilterVisibility();
     }
     $('holdStatusFilter')?.addEventListener('change',()=>window.holdRender());
@@ -2409,7 +2415,7 @@
     if(phone.length!==10)throw new Error('Enter a valid 10-digit mobile number.');
     otfResetSelection();if($('otfChassisInput'))$('otfChassisInput').value='';
     const phoneVariants=[phone,'+91'+phone,'91'+phone,'0'+phone];
-    const rows=await call(db().from('quotations').select('*,quotation_items(*)').eq('department',otfDepartment).in('phone',phoneVariants).order('created_at',{ascending:false}).limit(100));
+    const rows=await call(db().from('quotations').select('*,quotation_items(*)').eq('department',toDatabaseDepartment(otfDepartment)).in('phone',phoneVariants).order('created_at',{ascending:false}).limit(100));
     otfMatches=rows.filter(q=>otfDigits(q.phone)===phone);
     const box=$('otfQuoteResults');
     if(!otfMatches.length){box.innerHTML='<div class="empty">No quotations found for this mobile number in '+esc(otfDepartment)+'.</div>';return;}
@@ -2575,7 +2581,7 @@
     const now=new Date(),date=now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0');
     const orderNo='OTF-'+code+'-'+date+'-'+now.getTime().toString().slice(-6)+'-'+Math.random().toString(36).slice(2,5).toUpperCase();
     return {
-      order_number:orderNo,department:otfDepartment,quotation_id:q.id,vehicle_id:v.id||null,is_external_vehicle:!!v.external,
+      order_number:orderNo,department:toDatabaseDepartment(otfDepartment),quotation_id:q.id,vehicle_id:v.id||null,is_external_vehicle:!!v.external,
       customer_name:otfValue('otfCustomerName'),phone:otfDigits(otfValue('otfCustomerPhone')),
       address,city:otfValue('otfCity'),district:otfValue('otfDistrict'),
       customer_gstin:otfValue('otfCustomerGstin'),aadhaar_number:aadhaar||null,pan_number:pan||null,
@@ -2673,13 +2679,13 @@ th{background:#f0f2f4;font-weight:700}
     if(!has('otf_management','view'))throw new Error('OTF Management view permission required.');
     if(!allowedDepartmentList().includes(department))throw new Error('You do not have access to '+department+' OTF Management.');
     otfManagementDepartment=department;
-    otfManagementRows=await call(db().from('otf_order_books').select('*').eq('department',department).order('created_at',{ascending:false}).limit(2000));
+    otfManagementRows=(await call(db().from('otf_order_books').select('*').eq('department',toDatabaseDepartment(department)).order('created_at',{ascending:false}).limit(2000))).map(row=>({...row,department:toAppDepartment(row.department)}));
     renderOtfManagement();
   }
   window.otfOpenManagement=async function(department){
     if(!['Personal','EV','Commercial','LMM'].includes(department))return;
     if(!has('otf_management','view')){notify('OTF Management permission required.');return;}
-    if(!allowedDepartmentList().includes(department)&&!canManageOtf()){notify('You do not have access to '+department+'.');return;}
+    if(!allowedDepartmentList().includes(department)){notify('You do not have access to '+department+'.');return;}
     otfManagementDepartment=department;
     if($('otfManagementDepartment'))$('otfManagementDepartment').value=department;
     if($('otfManagementTitle'))$('otfManagementTitle').textContent=department+' — OTF Management';
