@@ -2406,7 +2406,10 @@
       if(p.startsWith('stock-hold-')){
         const holdDeptByPage={'stock-hold-personal':'Personal','stock-hold-ev':'EV','stock-hold-commercial':'Commercial','stock-hold-llm':'LMM'};
         currentHoldDepartment=holdDeptByPage[p]||null;
-      }else if(p==='stock-hold-central'){currentHoldDepartment=null;}
+      }else if(p==='stock-hold-central'){
+        currentHoldDepartment=null;
+        if($('holdDeptFilter'))$('holdDeptFilter').value='All Departments';
+      }
       setTimeout(()=>{
         if(p==='employees')renderEmployees().catch(x=>notify(x.message));
         if(p==='audit')loadAudit().catch(x=>notify(x.message));
