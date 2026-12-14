@@ -2275,13 +2275,13 @@ td,.data-table td{font-size:13px;line-height:1.45}
 
 
 <section class="view" id="view-stock-hold-central">
- <div class="page-head"><div><div class="eyebrow">STOCK CONTROL</div><h1>Central Stock Hold Management</h1><div class="subtitle">Requests across Personal, EV, Commercial and LMM</div></div><button class="btn" onclick="holdRender()">⟳ &nbsp;Refresh</button></div>
+ <div class="page-head"><div><div class="eyebrow">STOCK CONTROL</div><h1>Stock Hold Management</h1><div class="subtitle">Department-wise hold requests, approvals and history</div></div><button class="btn" onclick="holdRender()">⟳ &nbsp;Refresh</button></div>
  <div id="selectedStockHoldContext" class="selected-stock-context" hidden aria-live="polite"></div>
  <div class="stats-grid" style="margin-bottom:16px">
   <div class="stat-card"><span>Pending Requests</span><strong id="holdPendingCount">0</strong></div><div class="stat-card"><span>Approved</span><strong id="holdApprovedCount">0</strong></div><div class="stat-card"><span>Rejected</span><strong id="holdRejectedCount">0</strong></div><div class="stat-card"><span>Currently On Hold</span><strong id="holdOnCount">0</strong></div>
  </div>
  <div class="card hold-register-card" style="padding:20px"><div class="hold-register-toolbar"><h3>Hold Request Register</h3><div class="hold-register-filters"><label class="hold-filter-control"><span>Status</span><select id="holdStatusFilter" aria-label="Filter by status" onchange="holdRender()"><option value="All">All</option><option>Pending</option><option>Approved</option><option>Rejected</option><option>On Hold</option></select></label><label class="hold-filter-control"><span>Department</span><select id="holdDeptFilter" aria-label="Filter by department" onchange="holdRender()"><option value="All Departments">All</option><option value="Personal">Personal</option><option value="EV">EV</option><option value="Commercial">Commercial</option><option value="LMM">LMM</option></select></label></div></div>
- <div class="table-wrap"><table class="data-table"><thead><tr><th>Date</th><th>Department</th><th>Vehicle</th><th>Variant / Colour</th><th>VIN / Chassis</th><th>Customer Name</th><th>Customer Mobile</th><th>Executive</th><th>Reason</th><th>Request Status</th><th>Approver / Date</th><th>Action</th></tr></thead><tbody id="holdRows"><tr><td colspan="12">No requests yet.</td></tr></tbody></table></div></div>
+ <div class="table-wrap"><table class="data-table"><thead><tr><th>Request Date-Time</th><th>Department</th><th>Vehicle</th><th>Variant / Colour</th><th>VIN / Chassis</th><th>Customer Name</th><th>Customer Mobile</th><th>Submitted By / Executive</th><th>Reason</th><th>Request Status</th><th>Approved By</th><th>Approval Date-Time</th><th>Action</th></tr></thead><tbody id="holdRows"><tr><td colspan="13">No requests yet.</td></tr></tbody></table></div></div>
 </section>
 
 <section class="view" id="view-backup-restore">
