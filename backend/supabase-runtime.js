@@ -1879,16 +1879,10 @@
       if(scopedDepartments.length){
         rows=await call(db().from('stock_holds').select('*').in('department',scopedDepartments.map(toDatabaseDepartment)).order('created_at',{ascending:false}));
       }
-      const profileIds=[...new Set(rows.flatMap(x=>[x.created_by,x.approver_id]).filter(Boolean))];
-      let profileMap=new Map();
-      if(profileIds.length){
-        const people=await call(db().from('profiles').select('user_id,full_name').in('user_id',profileIds));
-        profileMap=new Map(people.map(p=>[p.user_id,p.full_name]));
-      }
       holdItems=rows.map(x=>({
         ...x,id:x.id,date:x.created_at,dept:toAppDepartment(x.department),
-        submittedBy:profileMap.get(x.created_by)||x.executive||'Not recorded',
-        approverName:x.approver_id?(profileMap.get(x.approver_id)||'Name unavailable'):'—',
+        submittedBy:x.executive||'Not recorded',
+        approverName:x.approver_id?(x.approver_name||'Name unavailable'):'—',
         approvedAt:x.approved_at?new Date(x.approved_at).toLocaleString():'—'
       }));
       const formDept=$('holdDept');
