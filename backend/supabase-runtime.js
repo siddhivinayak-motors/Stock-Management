@@ -17,6 +17,7 @@
   };
   let client, currentUser, currentProfile, permissions = new Map(), authReady = false, sessionLoginRecordedFor = null;
   let editingQuotationId = null;
+  let currentHoldDepartment = null;
   let selectedStockVehicle = null;
   let currentStockExportRows = [];
   // Cache invalidation is used by stock and quotation workflows after imports and edits.
@@ -456,11 +457,21 @@
     if(!canManageHolds()) throw new Error('Stock Hold Management is available to Manager and above only.');
     if(!has('stock_hold_management','approve')) throw new Error('You do not have approval permission.');
     if(!['Approved','Rejected'].includes(decision)) throw new Error('Invalid decision');
-    const {data,error}=await db().from('stock_holds').update({status:decision,approver_id:currentUser.id,approved_at:new Date().toISOString(),updated_at:new Date().toISOString()}).eq('id',id).eq('status','Pending').select('id');
+    const request=await call(db().from('stock_holds').select('id,department,created_by,status').eq('id',id).maybeSingle());
+    if(!request||request.status!=='Pending') throw new Error('Hold request is no longer pending or was already processed.');
+    const department=toAppDepartment(request.department);
+    if(!allowedDepartmentList().includes(department)) throw new Error('You do not have approval access to this department.');
+    if(currentHoldDepartment&&currentHoldDepartment!==department) throw new Error('This request belongs to another department.');
+    const role=String(currentProfile?.designation||'').trim();
+    if(!currentProfile?.is_super_admin&&!['Manager','General Manager','Admin','Super Admin'].includes(role)) throw new Error('Only an authorized Manager, General Manager or Admin can approve holds.');
+    if(request.created_by===currentUser.id) throw new Error('You cannot approve or reject a hold request submitted by your own account.');
+    const now=new Date().toISOString();
+    const {data,error}=await db().from('stock_holds').update({status:decision,approver_id:currentUser.id,approved_at:now,updated_at:now})
+      .eq('id',id).eq('department',toDatabaseDepartment(department)).eq('status','Pending').select('id');
     if(error)throw error;
-    if(!data?.length)throw new Error('Hold request is no longer pending or was already processed.');
-    // Database trigger synchronizes the linked stock vehicle stage atomically.
-    await loadHolds();await audit('stock_hold_management','approve',decision+' hold','stock_hold',id);
+    if(!data?.length)throw new Error('Hold request could not be processed. Refresh and verify its current status.');
+    await loadHolds();
+    await audit('stock_hold_management','approve',decision+' hold','stock_hold',id,{department,approver:currentProfile?.full_name||currentUser.email,approved_at:now});
   }
   async function loadPriceLists() {
     // Quotation users also need read access to the current published price list to prepare a quote.
@@ -1861,25 +1872,51 @@
   window.holdRender = async () => {
     try{
       if(!has('stock_hold_management','view'))throw new Error('You do not have permission to view Stock Hold Management.');
-      let rows=[],from=0,chunk=1000;
-      while(true){
-        const part=await call(db().from('stock_holds').select('*').order('created_at',{ascending:false}).range(from,from+chunk-1));
-        rows.push(...part);if(part.length<chunk)break;from+=chunk;
-      }
-      holdItems=rows.map(x=>({...x,id:x.id,date:x.created_at,dept:toAppDepartment(x.department),approver:x.approver_id||'—',approvedAt:x.approved_at||'—'}));
       const permitted=allowedDepartmentList();
+      const scopedDepartments=currentHoldDepartment?[currentHoldDepartment]:permitted;
+      if(scopedDepartments.some(d=>!permitted.includes(d)))throw new Error('You do not have access to this department.');
+      let rows=[];
+      if(scopedDepartments.length){
+        rows=await call(db().from('stock_holds').select('*').in('department',scopedDepartments.map(toDatabaseDepartment)).order('created_at',{ascending:false}));
+      }
+      const profileIds=[...new Set(rows.flatMap(x=>[x.created_by,x.approver_id]).filter(Boolean))];
+      let profileMap=new Map();
+      if(profileIds.length){
+        const people=await call(db().from('profiles').select('user_id,full_name').in('user_id',profileIds));
+        profileMap=new Map(people.map(p=>[p.user_id,p.full_name]));
+      }
+      holdItems=rows.map(x=>({
+        ...x,id:x.id,date:x.created_at,dept:toAppDepartment(x.department),
+        submittedBy:profileMap.get(x.created_by)||x.executive||'Not recorded',
+        approverName:x.approver_id?(profileMap.get(x.approver_id)||'Name unavailable'):'—',
+        approvedAt:x.approved_at?new Date(x.approved_at).toLocaleString():'—'
+      }));
       const formDept=$('holdDept');
-      if(formDept){const current=formDept.value;formDept.innerHTML=permitted.map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>').join('');if(permitted.includes(current))formDept.value=current;}
+      if(formDept){const formDepartments=permitted;const current=formDept.value;formDept.innerHTML=formDepartments.map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>').join('');if(formDepartments.includes(current))formDept.value=current;}
       const deptFilter=$('holdDeptFilter');
-      if(deptFilter){const current=deptFilter.value;deptFilter.innerHTML='<option>All Departments</option>'+permitted.map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>').join('');if(permitted.includes(current))deptFilter.value=current;else deptFilter.value='All Departments';}
-      const f=$('holdStatusFilter')?.value||'All',d=$('holdDeptFilter')?.value||'All Departments';
-      const filtered=holdItems.filter(x=>(f==='All'||x.status===f||(f==='On Hold'&&x.status==='Approved'))&&(d==='All Departments'||x.dept===d));
-      $('holdRows').innerHTML=filtered.length?filtered.map(x=>'<tr><td>'+new Date(x.date).toLocaleDateString()+'</td><td>'+esc(x.dept)+'</td><td>'+esc(x.vehicle)+'</td><td>'+esc(x.variant||'—')+'</td><td>'+esc(x.vin)+'</td><td>'+esc(x.customer_name||'—')+'</td><td>'+esc(x.customer_mobile||'—')+'</td><td>'+esc(x.executive||'—')+'</td><td>'+esc(x.reason)+'</td><td>'+esc(x.status)+'</td><td>'+esc(x.approver)+'<br>'+esc(x.approvedAt)+'</td><td>'+(canManageHolds()&&has('stock_hold_management','approve')&&x.status==='Pending'?'<button class="btn small" data-hold-approve="'+esc(x.id)+'">Approve</button> <button class="btn small" data-hold-reject="'+esc(x.id)+'">Reject</button>':'—')+'</td></tr>').join(''):'<tr><td colspan="12">No matching requests.</td></tr>';
+      if(deptFilter){
+        const filterLabel=deptFilter.closest('label');
+        if(currentHoldDepartment){deptFilter.value=currentHoldDepartment;if(filterLabel)filterLabel.style.display='none';}
+        else{
+          if(filterLabel)filterLabel.style.display='';
+          const current=deptFilter.value;
+          deptFilter.innerHTML='<option value="All Departments">All Departments</option>'+permitted.map(d=>'<option value="'+esc(d)+'">'+esc(d)+'</option>').join('');
+          deptFilter.value=permitted.includes(current)?current:'All Departments';
+        }
+      }
+      const f=$('holdStatusFilter')?.value||'All';
+      const selectedDept=currentHoldDepartment||$('holdDeptFilter')?.value||'All Departments';
+      const filtered=holdItems.filter(x=>(f==='All'||x.status===f||(f==='On Hold'&&x.status==='Approved'))&&(selectedDept==='All Departments'||x.dept===selectedDept));
+      const title=$('view-stock-hold-central')?.querySelector('.page-head h1');
+      const subtitle=$('view-stock-hold-central')?.querySelector('.page-head .subtitle');
+      if(title)title.textContent=currentHoldDepartment?currentHoldDepartment+' Stock Hold Management':'Central Stock Hold Management';
+      if(subtitle)subtitle.textContent=currentHoldDepartment?currentHoldDepartment+' · Hold requests, approvals and history':'Requests across your authorized departments';
+      $('holdRows').innerHTML=filtered.length?filtered.map(x=>'<tr><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.dept)+'</td><td>'+esc(x.vehicle)+'</td><td>'+esc(x.variant||'—')+'</td><td>'+esc(x.vin)+'</td><td>'+esc(x.customer_name||'—')+'</td><td>'+esc(x.customer_mobile||'—')+'</td><td>'+esc(x.submittedBy)+'</td><td>'+esc(x.reason)+'</td><td>'+esc(x.status)+'</td><td>'+esc(x.approverName)+'</td><td>'+esc(x.approvedAt)+'</td><td>'+(canManageHolds()&&has('stock_hold_management','approve')&&x.status==='Pending'?'<button class="btn small" data-hold-approve="'+esc(x.id)+'">Approve</button> <button class="btn small" data-hold-reject="'+esc(x.id)+'">Reject</button>':'—')+'</td></tr>').join(''):'<tr><td colspan="13">No matching requests.</td></tr>';
       $('holdPendingCount').textContent=rows.filter(x=>x.status==='Pending').length;
       $('holdApprovedCount').textContent=rows.filter(x=>x.status==='Approved').length;
       $('holdRejectedCount').textContent=rows.filter(x=>x.status==='Rejected').length;
       let currentlyOnHold=0;
-      if(permitted.length){const {count,error}=await db().from('vehicles').select('id',{count:'exact',head:true}).in('department',permitted).eq('stage','HOLD');if(error)throw error;currentlyOnHold=count||0;}
+      if(scopedDepartments.length){const {count,error}=await db().from('vehicles').select('id',{count:'exact',head:true}).in('department',scopedDepartments).eq('stage','HOLD');if(error)throw error;currentlyOnHold=count||0;}
       $('holdOnCount').textContent=currentlyOnHold;
       renderSelectedStockContext();
       $('holdRows').querySelectorAll('[data-hold-approve]').forEach(b=>b.onclick=()=>decideHold(b.dataset.holdApprove,'Approved').catch(e=>notify(e.message)));
@@ -2372,6 +2409,10 @@
       if(!b)return;
       const p=b.dataset.page||'';
       if(p.startsWith('stock-hold')&&!has('stock_hold_management','view')){e.preventDefault();e.stopImmediatePropagation();notify('You do not have permission to view Stock Hold Management.');return;}
+      if(p.startsWith('stock-hold-')){
+        const holdDeptByPage={'stock-hold-personal':'Personal','stock-hold-ev':'EV','stock-hold-commercial':'Commercial','stock-hold-llm':'LMM'};
+        currentHoldDepartment=holdDeptByPage[p]||null;
+      }else if(p==='stock-hold-central'){currentHoldDepartment=null;}
       setTimeout(()=>{
         if(p==='employees')renderEmployees().catch(x=>notify(x.message));
         if(p==='audit')loadAudit().catch(x=>notify(x.message));
