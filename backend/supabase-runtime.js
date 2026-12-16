@@ -474,31 +474,39 @@
     await loadHolds();
     await audit('stock_hold_management','approve',decision+' hold','stock_hold',id,{department,approver:currentProfile?.full_name||currentUser.email,approved_at:now});
   }
-  async function loadPriceLists() {
-    // Quotation users also need read access to the current published price list to prepare a quote.
+  let priceListCacheAt=0,priceListLoadPromise=null;
+  async function loadPriceLists(force=false) {
+    // Quotation picker calls this while typing; reuse the current published list instead of repeating DB reads.
     if(!has('price_list_management','view')&&!has('quotation_management','view')) return;
-    const departments=allowedDepartmentList();
-    const toDatabaseDepartment=department=>department==='LMM'?'LLM':department;
-    const toAppDepartment=department=>department==='LLM'?'LMM':department;
-    const by={Personal:[],EV:[],Commercial:[],LMM:[]};
-    if(!departments.length){window.plData=by;window.plHistory=[];if(typeof window.plRender==='function')window.plRender();return;}
-    // The stock module historically calls this department LMM; Price List tables store the approved code LLM.
-    const databaseDepartments=departments.map(toDatabaseDepartment);
-    const versions=await call(db().from('price_list_versions').select('*').in('department',databaseDepartments).order('published_at',{ascending:false}));
-    const loaded=new Set();
-    for(const v of versions){
-      const appDepartment=toAppDepartment(v.department);
-      if(loaded.has(appDepartment))continue;
-      loaded.add(appDepartment);
-      let items=[],from=0,chunk=1000;
-      while(true){
-        const part=await call(db().from('price_list_items').select('*').eq('version_id',v.id).order('vehicle').range(from,from+chunk-1));
-        items.push(...part);if(part.length<chunk)break;from+=chunk;
+    if(!force&&window.plData&&priceListCacheAt&&Date.now()-priceListCacheAt<60000)return window.plData;
+    if(priceListLoadPromise)return priceListLoadPromise;
+    priceListLoadPromise=(async()=>{
+      const departments=allowedDepartmentList();
+      const toDatabaseDepartment=department=>department==='LMM'?'LLM':department;
+      const toAppDepartment=department=>department==='LLM'?'LMM':department;
+      const by={Personal:[],EV:[],Commercial:[],LMM:[]};
+      if(!departments.length){window.plData=by;window.plHistory=[];priceListCacheAt=Date.now();if(typeof window.plRender==='function')window.plRender();return by;}
+      // The stock module historically calls this department LMM; Price List tables store the approved code LLM.
+      const databaseDepartments=departments.map(toDatabaseDepartment);
+      const versions=await call(db().from('price_list_versions').select('*').in('department',databaseDepartments).order('published_at',{ascending:false}));
+      const loaded=new Set();
+      for(const v of versions){
+        const appDepartment=toAppDepartment(v.department);
+        if(loaded.has(appDepartment))continue;
+        loaded.add(appDepartment);
+        let items=[],from=0,chunk=1000;
+        while(true){
+          const part=await call(db().from('price_list_items').select('*').eq('version_id',v.id).order('vehicle').range(from,from+chunk-1));
+          items.push(...part);if(part.length<chunk)break;from+=chunk;
+        }
+        by[appDepartment]=items.map(x=>({...x,department:appDepartment,exShowroom:Number(x.ex_showroom||0),rto:Number(x.rto||0)}));
       }
-      by[appDepartment]=items.map(x=>({...x,department:appDepartment,exShowroom:Number(x.ex_showroom||0),rto:Number(x.rto||0)}));
-    }
-    window.plData=by;window.plHistory=versions.map(v=>({version:v.version_label,dept:toAppDepartment(v.department),file:v.source_file||'',date:v.published_at,rows:v.row_count}));
-    if(typeof window.plRender==='function') window.plRender();
+      window.plData=by;window.plHistory=versions.map(v=>({version:v.version_label,dept:toAppDepartment(v.department),file:v.source_file||'',date:v.published_at,rows:v.row_count}));
+      priceListCacheAt=Date.now();
+      if(typeof window.plRender==='function') window.plRender();
+      return by;
+    })();
+    try{return await priceListLoadPromise;}finally{priceListLoadPromise=null;}
   }
   async function publishPriceList(rowsByDepartment,sourceFile='',fileObjects=[],withinFileDuplicates=0) {
     if(!has('price_list_management','create')) throw new Error('No permission to upload price lists.');
@@ -580,7 +588,7 @@
         await call(db().from('price_list_items').insert(payload));
       }
     }
-    await loadPriceLists();
+    await loadPriceLists(true);
     await audit('price_list_management','create','Incrementally uploaded price list','price_list_version',null,{source_file:sourceFile,storage_paths:storagePaths,added:report.added,updated:report.updated,skipped:report.skipped});
     return report;
   }
