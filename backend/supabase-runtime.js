@@ -927,7 +927,7 @@
   async function reloadQuoteList(append=false) {
     if(!has('quotation_management','view')||quotationLoading)return;
     const dept=typeof currentQuoteDepartment!=='undefined'?currentQuoteDepartment:'Personal';
-    const searchTerm=String($('quotationRegisterSearch')?.value||'').trim();
+    const searchTerm=String($('quotationRegisterSearch')?.value||'').trim().toLowerCase();
     const city=canUseQuotationCityFilter()?quotationCityFilter:'All';
     const queryKey=[dept,city,searchTerm].join('|');
     if(!append)quotationListQueryKey=queryKey;
