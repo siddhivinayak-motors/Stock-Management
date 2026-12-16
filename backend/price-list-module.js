@@ -284,7 +284,8 @@
  function setup(){
   if(booted)return;booted=true;mountDepartmentUploadControls();
   if($('plUploadButton')&&window.SVMBackend&&!window.SVMBackend.has('price_list_management','create'))$('plUploadButton').style.display='none';
-  render();if(window.SVMBackend)refresh().catch(function(e){status(e.message,true)});
+  // Keep startup light; Price List data loads when its workspace or quotation lookup needs it.
+  render();
  }
  window.plStockFilterChanged=stockFilterChanged;window.plResetFilters=resetFilters;window.plRender=render;window.plRefresh=refresh;window.plPreview=function(){var panel=$('plDepartmentUploadPanel');if(panel)panel.style.display='';};window.plPublish=publish;window.plCancelPreview=cancelPreview;
  window.addEventListener('svm:ready',setup);
