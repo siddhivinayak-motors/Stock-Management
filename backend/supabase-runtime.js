@@ -428,7 +428,8 @@
       if(firstVisible){const p=firstVisible.dataset.page;if(p)window.showPage?.(p);}
       else document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-password'));
     }
-    await Promise.allSettled([loadHolds(),loadPriceLists(),loadEmployees(),loadAudit()]);
+    // Defer non-dashboard module data until the user opens its workspace.
+    // Price List remains loaded by its existing module-ready flow and quotation lookup.
     authReady=true;
   }
   async function signOut() { await audit('dashboard','logout','Employee signed out','auth_session',currentUser?.id||null); await db().auth.signOut(); sessionLoginRecordedFor=null; location.reload(); }
@@ -473,31 +474,39 @@
     await loadHolds();
     await audit('stock_hold_management','approve',decision+' hold','stock_hold',id,{department,approver:currentProfile?.full_name||currentUser.email,approved_at:now});
   }
-  async function loadPriceLists() {
-    // Quotation users also need read access to the current published price list to prepare a quote.
+  let priceListCacheAt=0,priceListLoadPromise=null;
+  async function loadPriceLists(force=false) {
+    // Quotation picker calls this while typing; reuse the current published list instead of repeating DB reads.
     if(!has('price_list_management','view')&&!has('quotation_management','view')) return;
-    const departments=allowedDepartmentList();
-    const toDatabaseDepartment=department=>department==='LMM'?'LLM':department;
-    const toAppDepartment=department=>department==='LLM'?'LMM':department;
-    const by={Personal:[],EV:[],Commercial:[],LMM:[]};
-    if(!departments.length){window.plData=by;window.plHistory=[];if(typeof window.plRender==='function')window.plRender();return;}
-    // The stock module historically calls this department LMM; Price List tables store the approved code LLM.
-    const databaseDepartments=departments.map(toDatabaseDepartment);
-    const versions=await call(db().from('price_list_versions').select('*').in('department',databaseDepartments).order('published_at',{ascending:false}));
-    const loaded=new Set();
-    for(const v of versions){
-      const appDepartment=toAppDepartment(v.department);
-      if(loaded.has(appDepartment))continue;
-      loaded.add(appDepartment);
-      let items=[],from=0,chunk=1000;
-      while(true){
-        const part=await call(db().from('price_list_items').select('*').eq('version_id',v.id).order('vehicle').range(from,from+chunk-1));
-        items.push(...part);if(part.length<chunk)break;from+=chunk;
+    if(!force&&window.plData&&priceListCacheAt&&Date.now()-priceListCacheAt<60000)return window.plData;
+    if(priceListLoadPromise)return priceListLoadPromise;
+    priceListLoadPromise=(async()=>{
+      const departments=allowedDepartmentList();
+      const toDatabaseDepartment=department=>department==='LMM'?'LLM':department;
+      const toAppDepartment=department=>department==='LLM'?'LMM':department;
+      const by={Personal:[],EV:[],Commercial:[],LMM:[]};
+      if(!departments.length){window.plData=by;window.plHistory=[];priceListCacheAt=Date.now();if(typeof window.plRender==='function')window.plRender();return by;}
+      // The stock module historically calls this department LMM; Price List tables store the approved code LLM.
+      const databaseDepartments=departments.map(toDatabaseDepartment);
+      const versions=await call(db().from('price_list_versions').select('*').in('department',databaseDepartments).order('published_at',{ascending:false}));
+      const loaded=new Set();
+      for(const v of versions){
+        const appDepartment=toAppDepartment(v.department);
+        if(loaded.has(appDepartment))continue;
+        loaded.add(appDepartment);
+        let items=[],from=0,chunk=1000;
+        while(true){
+          const part=await call(db().from('price_list_items').select('*').eq('version_id',v.id).order('vehicle').range(from,from+chunk-1));
+          items.push(...part);if(part.length<chunk)break;from+=chunk;
+        }
+        by[appDepartment]=items.map(x=>({...x,department:appDepartment,exShowroom:Number(x.ex_showroom||0),rto:Number(x.rto||0)}));
       }
-      by[appDepartment]=items.map(x=>({...x,department:appDepartment,exShowroom:Number(x.ex_showroom||0),rto:Number(x.rto||0)}));
-    }
-    window.plData=by;window.plHistory=versions.map(v=>({version:v.version_label,dept:toAppDepartment(v.department),file:v.source_file||'',date:v.published_at,rows:v.row_count}));
-    if(typeof window.plRender==='function') window.plRender();
+      window.plData=by;window.plHistory=versions.map(v=>({version:v.version_label,dept:toAppDepartment(v.department),file:v.source_file||'',date:v.published_at,rows:v.row_count}));
+      priceListCacheAt=Date.now();
+      if(typeof window.plRender==='function') window.plRender();
+      return by;
+    })();
+    try{return await priceListLoadPromise;}finally{priceListLoadPromise=null;}
   }
   async function publishPriceList(rowsByDepartment,sourceFile='',fileObjects=[],withinFileDuplicates=0) {
     if(!has('price_list_management','create')) throw new Error('No permission to upload price lists.');
@@ -579,7 +588,7 @@
         await call(db().from('price_list_items').insert(payload));
       }
     }
-    await loadPriceLists();
+    await loadPriceLists(true);
     await audit('price_list_management','create','Incrementally uploaded price list','price_list_version',null,{source_file:sourceFile,storage_paths:storagePaths,added:report.added,updated:report.updated,skipped:report.skipped});
     return report;
   }
@@ -788,25 +797,33 @@
     await audit('quotation_management','create','Saved quotation','quotation',row.id,{quote_number:row.quote_number});
     return row;
   }
-  async function loadQuotations(department='Personal') {
+  async function loadQuotations(department='Personal',from=0,pageSize=10,searchTerm='',city='All') {
     if(!has('quotation_management','view')) throw new Error('No quotation view permission.');
     if(!allowedDepartmentList().some(d=>String(d).toLowerCase()===String(department).toLowerCase())) throw new Error('You do not have access to this department.');
     const role=String(currentProfile?.designation||'').trim().toLowerCase();
     const organizationWide=currentProfile?.is_super_admin===true||['super admin','admin','general manager','manager'].includes(role);
-    const out=[];let from=0,chunk=500;
-    while(true){
-      let query=db().from('quotations').select('*,quotation_items(*)').eq('department',toDatabaseDepartment(department));
-      // Individual employees see only their own quotations. Manager visibility is
-      // scoped by city + assigned department in Supabase RLS; Admin/GM see all.
-      if(!organizationWide) query=query.eq('created_by',currentUser.id);
-      const part=await call(query.order('created_at',{ascending:false}).range(from,from+chunk-1));
-      out.push(...part);if(part.length<chunk)break;from+=chunk;
+    let query=db().from('quotations').select('id,quote_number,department,customer_name,phone,creator_city,address,customer_gstin,sales_mobile,vehicle_count,hypo,model,variant,colour,created_at,sales_person,created_by,created_by_name,contact_person,contact_mobile,email,branch_address,helpline,pan,gstin,total,subtotal,discount,amount_words,terms,bank_details,print_count,quote_date,quotation_items(*)').eq('department',toDatabaseDepartment(department));
+    // Individual employees see only their own quotations. Manager visibility is
+    // scoped by city + assigned department in Supabase RLS; Admin/GM see all.
+    if(!organizationWide) query=query.eq('created_by',currentUser.id);
+    if(city&&city!=='All')query=query.eq('creator_city',city);
+    const term=String(searchTerm||'').trim().replace(/[(),]/g,' ').replace(/\s+/g,' ');
+    let otfMatches=[];
+    if(term&&has('otf_management','view')){
+      try{otfMatches=await call(db().from('otf_order_books').select('quotation_id,order_number').eq('department',toDatabaseDepartment(department)).not('quotation_id','is',null).ilike('order_number','%'+term+'%').limit(100));}catch(error){console.warn('Quotation OTF search failed:',error);}
     }
-    // Attach OTF numbers only when the signed-in user already has OTF view access.
-    // The OTF query remains department-scoped and is additionally protected by Supabase RLS.
-    if(has('otf_management','view')){
+    if(term){
+      const filters=['customer_name.ilike.%'+term+'%','phone.ilike.%'+term+'%','quote_number.ilike.%'+term+'%'];
+      const ids=[...new Set((otfMatches||[]).map(row=>row.quotation_id).filter(Boolean))];
+      if(ids.length)filters.push('id.in.('+ids.join(',')+')');
+      query=query.or(filters.join(','));
+    }
+    const out=await call(query.order('created_at',{ascending:false}).range(from,from+pageSize-1));
+    // Only fetch OTF labels for this page, not thousands of unrelated bookings.
+    if(has('otf_management','view')&&out.length){
       try{
-        const otfRows=await call(db().from('otf_order_books').select('quotation_id,order_number').eq('department',toDatabaseDepartment(department)).not('quotation_id','is',null).limit(5000));
+        const pageIds=out.map(row=>row.id);
+        const otfRows=await call(db().from('otf_order_books').select('quotation_id,order_number').eq('department',toDatabaseDepartment(department)).in('quotation_id',pageIds));
         const otfByQuotation=new Map();
         (otfRows||[]).forEach(row=>{
           if(!row.quotation_id||!row.order_number)return;
@@ -870,6 +887,8 @@
       }else if(wrap){wrap.remove();quotationCityFilter='All';}
     }
     const searchTerm=String($('quotationRegisterSearch')?.value||'').trim().toLowerCase();
+    const queryKey=[typeof currentQuoteDepartment!=='undefined'?currentQuoteDepartment:'Personal',canUseQuotationCityFilter()?quotationCityFilter:'All',searchTerm].join('|');
+    if(quotationListQueryKey!==null&&quotationListQueryKey!==queryKey&&!quotationLoading){reloadQuoteList(false).catch(e=>notify(e.message));return;}
     const visibleQuotes=(quoteRecords||[]).map((q,i)=>({q,i})).filter(({q})=>
       (!canUseQuotationCityFilter()||quotationCityFilter==='All'||String(q.creatorCity||'').trim().toLowerCase()===quotationCityFilter.toLowerCase())&&
       (!searchTerm||[q.customer,q.phone,q.no,...(q.otfNumbers||[])].some(value=>String(value||'').toLowerCase().includes(searchTerm)))
@@ -882,12 +901,15 @@
       const dateTimeLabel=createdAt&&!Number.isNaN(createdAt.getTime())?createdAt.toLocaleString('en-IN',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'}):'—';
       return '<tr><td class="strong" data-label="Quotation No.">'+esc(q.no)+'</td><td data-label="Customer">'+esc(q.customer)+'</td><td class="qm-mobile" data-label="Mobile No.">'+esc(q.phone||'—')+'</td><td class="qm-vehicle" data-label="Vehicle">'+esc(q.vehicle)+'</td><td class="qm-date" data-label="Date & Time" title="'+esc(q.createdAt||'')+'">'+esc(dateTimeLabel)+'</td><td class="qm-department" data-label="Department">'+esc(q.department||'')+'</td><td data-label="Created By">'+esc(q.by)+'</td><td class="qm-discount" data-label="Discount">'+money(q.discount||0)+'</td><td class="qm-grand" data-label="Grand Total">'+money(q.total)+'</td><td data-label="Status"><span class="pill '+statusClass+'">ACTIVE</span></td><td data-label="Print Count"><b>'+Number(q.prints||0)+'</b></td><td data-label="Action"><div class="qm-action"><button class="btn small" onclick="printSavedQuote('+i+')">Print</button>'+manage+approval+'</div></td></tr>';
     }).join('')||'<tr><td colspan="12" class="empty">'+(searchTerm?'No quotations match your search.':'No quotations found for the selected city.')+'</td></tr>';
+    if(quotationHasMore)body.insertAdjacentHTML('beforeend','<tr><td colspan="12" style="text-align:center;padding:14px"><button type="button" class="btn small primary" id="quotationLoadMore" '+(quotationLoading?'disabled':'')+'>'+(quotationLoading?'Loading…':'Load More')+'</button></td></tr>');
+    $('quotationLoadMore')?.addEventListener('click',()=>reloadQuoteList(true).catch(e=>notify(e.message)));
     $('qmTotal').textContent=visibleQuotes.length;
     $('qmPending').textContent='0';
     $('qmApproved').textContent=visibleQuotes.length;
     $('qmPrints').textContent=visibleQuotes.reduce((sum,{q})=>sum+Number(q.prints||0),0);
   };
   let quotationRealtimeChannel=null, quoteRealtimeDebounce=null;
+  let quotationHasMore=false,quotationLoading=false,quotationListQueryKey=null;
   function startQuotationRealtime(){
     if(!currentUser||!has('quotation_management','view'))return;
     if(quotationRealtimeChannel)return;
@@ -910,11 +932,21 @@
     if(quoteRealtimeDebounce)clearTimeout(quoteRealtimeDebounce);
     quoteRealtimeDebounce=null;
   }
-  async function reloadQuoteList() {
-    if(!has('quotation_management','view')) return;
+  async function reloadQuoteList(append=false) {
+    if(!has('quotation_management','view')||quotationLoading)return;
     const dept=typeof currentQuoteDepartment!=='undefined'?currentQuoteDepartment:'Personal';
-    const rows=await loadQuotations(dept);
-    quoteRecords=rows.map(toQuoteView);
+    const searchTerm=String($('quotationRegisterSearch')?.value||'').trim().toLowerCase();
+    const city=canUseQuotationCityFilter()?quotationCityFilter:'All';
+    const queryKey=[dept,city,searchTerm].join('|');
+    if(!append)quotationListQueryKey=queryKey;
+    quotationLoading=true;
+    try{
+      const from=append?quoteRecords.length:0;
+      const rows=await loadQuotations(dept,from,10,searchTerm,city);
+      quoteRecords=append?quoteRecords.concat(rows.map(toQuoteView)):rows.map(toQuoteView);
+      quotationHasMore=rows.length===10;
+      quotationListQueryKey=queryKey;
+    }finally{quotationLoading=false;}
     if(typeof renderQuoteManagement==='function') renderQuoteManagement();
     if(typeof updateQuoteNumber==='function') updateQuoteNumber();
   }
@@ -2412,7 +2444,7 @@
         if($('holdDeptFilter'))$('holdDeptFilter').value='All Departments';
       }
       setTimeout(()=>{
-        if(p==='employees')renderEmployees().catch(x=>notify(x.message));
+        if(p==='employees')loadEmployees().catch(x=>notify(x.message));
         if(p==='audit')loadAudit().catch(x=>notify(x.message));
         if(p==='upload')loadImportHistory().catch(x=>notify(x.message));
         if(p==='price-list')loadPriceLists().catch(x=>notify(x.message));
@@ -2783,14 +2815,27 @@ th{background:#f0f2f4;font-weight:700}
     w.document.close();
   }
   let otfManagementRows=[],otfEditingId=null,otfManagementDepartment='Personal';
+  let otfManagementHasMore=false,otfManagementLoading=false,otfManagementSearchTimer=null;
   function canManageOtf(){return ['Super Admin','Admin','General Manager','Manager','Accountant','Accounts','HR','DMS'].includes(String(currentProfile?.designation||''))||currentProfile?.is_super_admin===true;}
   function canEditOtfExecutiveName(){return ['Super Admin','Admin','General Manager','Manager'].includes(String(currentProfile?.designation||''))||currentProfile?.is_super_admin===true;}
   function canDeleteOtf(){return canEditOtfExecutiveName()&&has('otf_management','view');}
-  async function loadOtfManagement(department=otfManagementDepartment){
+  async function loadOtfManagement(department=otfManagementDepartment,append=false){
     if(!has('otf_management','view'))throw new Error('OTF Management view permission required.');
     if(!allowedDepartmentList().includes(department))throw new Error('You do not have access to '+department+' OTF Management.');
+    if(otfManagementLoading)return;
     otfManagementDepartment=department;
-    otfManagementRows=(await call(db().from('otf_order_books').select('*').eq('department',toDatabaseDepartment(department)).order('created_at',{ascending:false}).limit(2000))).map(row=>({...row,department:toAppDepartment(row.department)}));
+    const term=String($('otfManagementSearch')?.value||'').trim().replace(/[(),]/g,' ').replace(/\s+/g,' ');
+    const status=$('otfManagementStatus')?.value||'';
+    otfManagementLoading=true;
+    try{
+      let query=db().from('otf_order_books').select('*').eq('department',toDatabaseDepartment(department));
+      if(status)query=query.eq('status',status);
+      if(term)query=query.or(['order_number','customer_name','phone','chassis_number','model','variant'].map(field=>field+'.ilike.%'+term+'%').join(','));
+      const from=append?otfManagementRows.length:0;
+      const rows=(await call(query.order('created_at',{ascending:false}).range(from,from+9))).map(row=>({...row,department:toAppDepartment(row.department)}));
+      otfManagementRows=append?otfManagementRows.concat(rows):rows;
+      otfManagementHasMore=rows.length===10;
+    }finally{otfManagementLoading=false;}
     renderOtfManagement();
   }
   window.otfOpenManagement=async function(department){
@@ -2806,8 +2851,10 @@ th{background:#f0f2f4;font-weight:700}
     const body=$('otfManagementRows');if(!body)return;
     const term=String($('otfManagementSearch')?.value||'').trim().toLowerCase(),dept=otfManagementDepartment,status=$('otfManagementStatus')?.value||'';
     const rows=otfManagementRows.filter(r=>(!dept||r.department===dept)&&(!status||r.status===status)&&(!term||[r.order_number,r.customer_name,r.phone,r.chassis_number,r.model,r.variant].some(v=>String(v||'').toLowerCase().includes(term))));
-    if($('otfManagementCount'))$('otfManagementCount').textContent=rows.length+' Records';
+    if($('otfManagementCount'))$('otfManagementCount').textContent=rows.length+' Loaded';
     body.innerHTML=rows.length?rows.map(r=>{const created=r.created_at?new Date(r.created_at):null;const dateText=created&&!Number.isNaN(created.getTime())?created.toLocaleDateString('en-IN',{timeZone:'Asia/Kolkata'}):'—';const timeText=created&&!Number.isNaN(created.getTime())?created.toLocaleTimeString('en-IN',{hour:'2-digit',minute:'2-digit',hour12:true,timeZone:'Asia/Kolkata'}):'—';const executive=String(r.sales_person||'').trim();return '<tr><td><b>'+esc(r.order_number)+'</b></td><td><span>'+dateText+'</span><small style="display:block;color:#718096;margin-top:3px">'+timeText+'</small></td><td>'+(canEditOtfExecutiveName()?'<button type="button" class="otf-executive-edit" data-otf-executive-edit="'+esc(r.id)+'" title="Click to edit Executive name">'+esc(executive||'—')+' <span aria-hidden="true">✎</span></button>':'<span>'+esc(executive||'—')+'</span>')+'</td><td>'+esc(r.customer_name)+'</td><td>'+esc(r.phone)+'</td><td>'+esc([r.model,r.variant].filter(Boolean).join(' / '))+'</td><td>'+esc(r.chassis_number||'Chassis Pending')+(r.is_external_vehicle?'<small style="display:block;color:#b45309;font-weight:800;margin-top:3px">OUTSIDE DEALERSHIP</small>':'')+'</td><td>'+otfMoney(r.booking_amount)+'</td><td>'+esc(r.department)+'</td><td><select class="field" data-otf-status="'+esc(r.id)+'" style="min-width:110px;min-height:32px;padding:5px"><option '+(r.status==='BOOKED'?'selected':'')+'>BOOKED</option><option '+(r.status==='IN PROCESS'?'selected':'')+'>IN PROCESS</option><option '+(r.status==='DELIVERED'?'selected':'')+'>DELIVERED</option><option '+(r.status==='CANCELLED'?'selected':'')+'>CANCELLED</option></select></td><td><div class="'+(canDeleteOtf()&&r.status==='CANCELLED'?'has-delete':'')+'" style="display:flex;gap:5px"><button class="btn small" data-otf-mprint="'+esc(r.id)+'">Print</button><button class="btn small primary" data-otf-edit="'+esc(r.id)+'">Edit</button>'+(canDeleteOtf()&&r.status==='CANCELLED'?'<button class="btn small" style="padding:6px 4px;color:#c62828;border-color:#efc3c5" data-otf-delete="'+esc(r.id)+'">Delete</button>':'')+'</div></td></tr>';}).join(''):'<tr><td colspan="11" class="empty">No OTF records found for the selected filters.</td></tr>';
+    if(otfManagementHasMore)body.insertAdjacentHTML('beforeend','<tr><td colspan="11" style="text-align:center;padding:14px"><button type="button" class="btn small primary" id="otfLoadMore" '+(otfManagementLoading?'disabled':'')+'>'+(otfManagementLoading?'Loading…':'Load More')+'</button></td></tr>');
+    $('otfLoadMore')?.addEventListener('click',()=>loadOtfManagement(otfManagementDepartment,true).catch(e=>notify(e.message)));
     if(!canManageOtf()||!has('otf_management','edit')){body.querySelectorAll('[data-otf-status]').forEach(sel=>sel.disabled=true);body.querySelectorAll('[data-otf-edit]').forEach(btn=>btn.hidden=true);}
     body.querySelectorAll('[data-otf-executive-edit]').forEach(btn=>btn.addEventListener('click',async()=>{try{if(!canEditOtfExecutiveName())throw new Error('Only Manager and above can change the OTF Executive name.');const record=otfManagementRows.find(x=>x.id===btn.dataset.otfExecutiveEdit);if(!record)return;const next=window.prompt('Executive name for '+record.order_number+':',record.sales_person||'');if(next===null)return;const name=next.trim();if(!name)throw new Error('Executive name cannot be empty.');if(name.length>120)throw new Error('Executive name is too long.');await call(db().rpc('update_otf_executive_name',{p_otf_id:record.id,p_sales_person:name}));await audit('otf_management','edit','Updated OTF Executive name','otf_order_book',record.id,{previous:record.sales_person||'',sales_person:name});notify('Executive name updated.');await loadOtfManagement();}catch(e){notify(e.message);}}));
     body.querySelectorAll('[data-otf-mprint]').forEach(btn=>btn.addEventListener('click',()=>{const r=otfManagementRows.find(x=>x.id===btn.dataset.otfMprint);if(r)otfPrintDocument(r);}));
@@ -2890,7 +2937,11 @@ th{background:#f0f2f4;font-weight:700}
       $('otfAddPayment')?.addEventListener('click',addOtfPayment);
       $('otfAddAccessory')?.addEventListener('click',addOtfAccessory);
       $('otfManagementRefresh')?.addEventListener('click',()=>loadOtfManagement(otfManagementDepartment).catch(e=>notify(e.message)));
-      ['otfManagementSearch','otfManagementStatus'].forEach(id=>$(id)?.addEventListener(id==='otfManagementSearch'?'input':'change',renderOtfManagement));
+      $('otfManagementSearch')?.addEventListener('input',()=>{
+        clearTimeout(otfManagementSearchTimer);
+        otfManagementSearchTimer=setTimeout(()=>loadOtfManagement(otfManagementDepartment,false).catch(e=>notify(e.message)),250);
+      });
+      $('otfManagementStatus')?.addEventListener('change',()=>loadOtfManagement(otfManagementDepartment,false).catch(e=>notify(e.message)));
     }
   }
 
