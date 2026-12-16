@@ -2402,8 +2402,8 @@
         setTimeout(()=>renderStock(),0);
       }
       const b=e.target?.closest?.('[data-page]');
-      if(!b)return;
-      const p=b.dataset.page||'';
+      const p=b?.dataset.page||quick?.dataset.go||'';
+      if(!p)return;
       if(p.startsWith('stock-hold')&&!has('stock_hold_management','view')){e.preventDefault();e.stopImmediatePropagation();notify('You do not have permission to view Stock Hold Management.');return;}
       if(p.startsWith('stock-hold-')){
         const holdDeptByPage={'stock-hold-personal':'Personal','stock-hold-ev':'EV','stock-hold-commercial':'Commercial','stock-hold-llm':'LMM'};
