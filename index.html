@@ -2549,7 +2549,7 @@ function getQuotePayload(){
  charges.querySelectorAll('.charge-row').forEach(r=>{
   let name=(r.querySelector('.amount')?.dataset.charge||r.querySelector('.q-charge-name')?.textContent||r.querySelector('.q-charge-name')?.value||r.querySelector('select')?.value||r.querySelector('.q-charge-editable')?.value||'Charge').trim();
   const selectedPlan=r.querySelector('.insurance-plan-btn.is-selected')?.dataset.plan||r.querySelector('.amount')?.dataset.insurancePlan||'';
-  if(selectedPlan&&/insurance/i.test(name)&&!new RegExp('\\\\b'+selectedPlan.replace('+','\\\\+')+'\\\\b').test(name))name=name+' ('+selectedPlan+')';
+  if(selectedPlan&&/insurance/i.test(name)&&!name.includes('('+selectedPlan+')'))name=name+' ('+selectedPlan+')';
   const amount=Math.max(0,Math.round(Number(r.querySelector('.amount')?.value)||0));
   items.push({name,amount,discount:false,custom:r.dataset.customCharge==='true'});
  });
