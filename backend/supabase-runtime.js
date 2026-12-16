@@ -797,12 +797,16 @@
     await audit('quotation_management','create','Saved quotation','quotation',row.id,{quote_number:row.quote_number});
     return row;
   }
-  async function loadQuotations(department='Personal',from=0,pageSize=10,searchTerm='',city='All') {
+  async function loadQuotations(department='Personal',from=0,pageSize=10,searchTerm='',city='All',includeItems=true) {
     if(!has('quotation_management','view')) throw new Error('No quotation view permission.');
     if(!allowedDepartmentList().some(d=>String(d).toLowerCase()===String(department).toLowerCase())) throw new Error('You do not have access to this department.');
     const role=String(currentProfile?.designation||'').trim().toLowerCase();
     const organizationWide=currentProfile?.is_super_admin===true||['super admin','admin','general manager','manager'].includes(role);
-    let query=db().from('quotations').select('id,quote_number,department,customer_name,phone,creator_city,address,customer_gstin,sales_mobile,vehicle_count,hypo,model,variant,colour,created_at,sales_person,created_by,created_by_name,contact_person,contact_mobile,email,branch_address,helpline,pan,gstin,total,subtotal,discount,amount_words,terms,bank_details,print_count,quote_date,quotation_items(*)').eq('department',toDatabaseDepartment(department));
+    // Register mode fetches only the compact columns needed to draw the 10-row list.
+    // Full quotation fields and line items are fetched only for an explicit Edit/Print action.
+    const registerFields='id,quote_number,department,customer_name,phone,creator_city,model,variant,created_at,created_by,created_by_name,total,discount,print_count,quote_date';
+    const detailFields='id,quote_number,department,customer_name,phone,creator_city,address,customer_gstin,sales_mobile,vehicle_count,hypo,model,variant,colour,created_at,sales_person,created_by,created_by_name,contact_person,contact_mobile,email,branch_address,helpline,pan,gstin,total,subtotal,discount,amount_words,terms,bank_details,print_count,quote_date,quotation_items(*)';
+    let query=db().from('quotations').select(includeItems?detailFields:registerFields).eq('department',toDatabaseDepartment(department));
     // Individual employees see only their own quotations. Manager visibility is
     // scoped by city + assigned department in Supabase RLS; Admin/GM see all.
     if(!organizationWide) query=query.eq('created_by',currentUser.id);
@@ -819,7 +823,8 @@
       query=query.or(filters.join(','));
     }
     const out=await call(query.order('created_at',{ascending:false}).range(from,from+pageSize-1));
-    // Only fetch OTF labels for this page, not thousands of unrelated bookings.
+    if(!includeItems)return out.map(row=>({...row,otf_numbers:[]}));
+    // Preserve the full-detail API behaviour for any existing callers that request it.
     if(has('otf_management','view')&&out.length){
       try{
         const pageIds=out.map(row=>row.id);
@@ -832,7 +837,7 @@
           otfByQuotation.get(key).push(String(row.order_number));
         });
         return out.map(row=>({...row,otf_numbers:otfByQuotation.get(String(row.id))||[]}));
-      }catch(error){console.warn('Quotation OTF search data could not be loaded:',error);}
+      }catch(error){console.warn('Quotation OTF labels could not be loaded:',error);}
     }
     return out.map(row=>({...row,otf_numbers:[]}));
   }
@@ -854,6 +859,15 @@
     status:'APPROVED',approvedBy:null,approvedAt:null,prints:Number(row.print_count||0),
     date:row.quote_date,items:(row.quotation_items||[]).sort((a,b)=>Number(a.line_no||0)-Number(b.line_no||0)).map(x=>({name:x.particulars,amount:Number(x.amount||0),discount:!!x.is_discount||/discount|\\bless\\b/i.test(String(x.particulars||'')),custom:!!x.is_custom}))
   });
+  async function ensureQuotationDetails(quote) {
+    if(!quote?.id)throw new Error('Quotation record not found.');
+    if(quote._detailsLoaded)return quote;
+    const row=await call(db().from('quotations').select('*,quotation_items(*)').eq('id',quote.id).single());
+    const details={...toQuoteView(row),otfNumbers:quote.otfNumbers||[],_detailsLoaded:true};
+    const index=(quoteRecords||[]).findIndex(item=>item.id===quote.id);
+    if(index>=0){quoteRecords[index]={...quoteRecords[index],...details};return quoteRecords[index];}
+    return details;
+  };
   const sameQuoteKey=(a,b)=>
     String(a.department||'').trim().toLowerCase()===String(b.department||'').trim().toLowerCase() &&
     String(a.customer||'').trim().replace(/\s+/g,' ').toLowerCase()===String(b.customer||'').trim().replace(/\s+/g,' ').toLowerCase() &&
@@ -910,6 +924,10 @@
   };
   let quotationRealtimeChannel=null, quoteRealtimeDebounce=null;
   let quotationHasMore=false,quotationLoading=false,quotationListQueryKey=null;
+  function isQuotationManagementVisible(){
+    const active=document.querySelector('.view.active');
+    return !!active&&['view-quotation-management','view-ev-management','view-commercial-management','view-llm-management'].includes(active.id);
+  }
   function startQuotationRealtime(){
     if(!currentUser||!has('quotation_management','view'))return;
     if(quotationRealtimeChannel)return;
@@ -917,10 +935,12 @@
       const uid=currentUser.id;
       quotationRealtimeChannel=db().channel('svm-quotation-live-'+uid)
         .on('postgres_changes',{event:'*',schema:'public',table:'quotations'},()=>{
+          if(!isQuotationManagementVisible())return;
           clearTimeout(quoteRealtimeDebounce);
           quoteRealtimeDebounce=setTimeout(()=>reloadQuoteList().catch(e=>console.warn('Live quotation refresh failed:',e)),250);
         })
         .on('postgres_changes',{event:'*',schema:'public',table:'quotation_items'},()=>{
+          if(!isQuotationManagementVisible())return;
           clearTimeout(quoteRealtimeDebounce);
           quoteRealtimeDebounce=setTimeout(()=>reloadQuoteList().catch(e=>console.warn('Live quotation item refresh failed:',e)),350);
         })
@@ -942,7 +962,7 @@
     quotationLoading=true;
     try{
       const from=append?quoteRecords.length:0;
-      const rows=await loadQuotations(dept,from,10,searchTerm,city);
+      const rows=await loadQuotations(dept,from,10,searchTerm,city,false);
       quoteRecords=append?quoteRecords.concat(rows.map(toQuoteView)):rows.map(toQuoteView);
       quotationHasMore=rows.length===10;
       quotationListQueryKey=queryKey;
@@ -952,9 +972,10 @@
   }
   window.editSavedQuote = async (i) => {
     try {
-      const q=quoteRecords[i];
+      let q=quoteRecords[i];
       if(!q?.id) throw new Error('Quotation record not found.');
       if(!canEditQuotationRecords()) throw new Error('You do not have quotation edit permission.');
+      q=await ensureQuotationDetails(q);
       editingQuotationId=q.id;
       currentQuoteDepartment=q.department||'Personal';
       await refreshQuotationSalesConsultants(currentQuoteDepartment,q.salesConsultantId||q.createdBy||currentUser.id);
@@ -1151,7 +1172,8 @@
   window.loadDepartmentQuotes = () => { reloadQuoteList().catch(e=>{console.error(e);notify(e.message);}); };
   window.printSavedQuote = async (i) => {
     try{
-      const q=quoteRecords[i];if(!q) return;
+      let q=quoteRecords[i];if(!q) return;
+      q=await ensureQuotationDetails(q);
       q.salesMobile=await resolveQuotationSalesMobile(q.salesConsultantId||q.createdBy,q.salesMobile);
       if(q.id){
         q.prints=Number(await call(db().rpc('increment_quotation_print_count',{p_quotation_id:q.id}))||0);
