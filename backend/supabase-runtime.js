@@ -428,7 +428,8 @@
       if(firstVisible){const p=firstVisible.dataset.page;if(p)window.showPage?.(p);}
       else document.querySelectorAll('.view').forEach(v=>v.classList.toggle('active',v.id==='view-password'));
     }
-    await Promise.allSettled([loadHolds(),loadPriceLists(),loadEmployees(),loadAudit()]);
+    // Defer non-dashboard module data until the user opens its workspace.
+    // Price List remains loaded by its existing module-ready flow and quotation lookup.
     authReady=true;
   }
   async function signOut() { await audit('dashboard','logout','Employee signed out','auth_session',currentUser?.id||null); await db().auth.signOut(); sessionLoginRecordedFor=null; location.reload(); }
@@ -2412,7 +2413,7 @@
         if($('holdDeptFilter'))$('holdDeptFilter').value='All Departments';
       }
       setTimeout(()=>{
-        if(p==='employees')renderEmployees().catch(x=>notify(x.message));
+        if(p==='employees')loadEmployees().catch(x=>notify(x.message));
         if(p==='audit')loadAudit().catch(x=>notify(x.message));
         if(p==='upload')loadImportHistory().catch(x=>notify(x.message));
         if(p==='price-list')loadPriceLists().catch(x=>notify(x.message));
