@@ -557,6 +557,11 @@ td{padding:15px 16px;line-height:1.5}
 
 .quote-more{margin:10px 0 14px;border:1px solid var(--line,#d9e1e8);border-radius:10px;background:var(--surface-soft,#f8fafc);padding:10px 13px}
 .quote-more summary{cursor:pointer;font-size:13px;font-weight:650;color:var(--muted,#526174);list-style:none}
+.insurance-plan-toggle{display:inline-flex;gap:5px;margin-left:10px;vertical-align:middle}
+.insurance-plan-btn{border:1px solid #cbd2dc;border-radius:5px;background:#fff;color:#111;padding:3px 9px;font-size:11px;font-weight:750;line-height:1.35;min-width:42px}
+.insurance-plan-btn.is-selected{background:#e51e2a;border-color:#e51e2a;color:#fff}
+.q-charge-name{display:flex;align-items:center;flex-wrap:wrap;gap:4px}
+.q-charge-name>.insurance-plan-toggle{flex-shrink:0}
 .quote-more summary::-webkit-details-marker{display:none}
 .quote-more[open] summary{margin-bottom:12px;color:var(--text,#243447)}
 .quote-more .q-form-grid{margin-top:8px}
@@ -2013,7 +2018,7 @@ td,.data-table td{font-size:13px;line-height:1.45}
     <label>Mobile Number<input id="qPhone" inputmode="numeric" maxlength="10" placeholder="10-digit mobile number" required></label>
     <label>Quotation Date &amp; Time (Automatic)<input id="qDate" type="text" readonly aria-readonly="true" tabindex="-1" title="Automatically taken from this device when the quotation is saved"></label>
    </div>
-   <details class="quote-more"><summary>＋ More customer details (optional)</summary>
+   <details class="quote-more" open><summary>＋ More customer details (optional)</summary>
     <div class="q-form-grid">
      <label>Address<textarea id="qAddress" rows="2" placeholder="Full billing address"></textarea></label>
      <label>Customer GSTIN No.<input id="qCustomerGSTIN" maxlength="15" placeholder="GSTIN (if applicable)" autocomplete="off"></label>
@@ -2035,7 +2040,7 @@ td,.data-table td{font-size:13px;line-height:1.45}
    <div class="quote-charge-list" id="charges">
     <div class="charge-row"><span class="charge-index">01</span><div class="q-charge-name">EX-SHOWROOM PRICE</div><div class="amount-wrap"><span>₹</span><input class="amount" type="text" inputmode="decimal" placeholder="0.00" data-charge="Ex-Showroom Price"></div></div>
     <div class="charge-row"><span class="charge-index">02</span><div class="q-charge-name">TCS</div><div class="amount-wrap"><span>₹</span><input class="amount" type="text" inputmode="decimal" placeholder="0.00" data-charge="TCS"></div></div>
-    <div class="charge-row"><span class="charge-index">03</span><div class="q-charge-name">INSURANCE</div><div class="amount-wrap"><span>₹</span><input class="amount" type="text" inputmode="decimal" placeholder="0.00" data-charge="Insurance"></div></div>
+    <div class="charge-row"><span class="charge-index">03</span><div class="q-charge-name">INSURANCE<div class="insurance-plan-toggle" role="group" aria-label="Insurance plan"><button type="button" class="insurance-plan-btn" data-plan="1+2" onclick="selectInsurancePlan(this)">1+2</button><button type="button" class="insurance-plan-btn" data-plan="3+3" onclick="selectInsurancePlan(this)">3+3</button></div></div><div class="amount-wrap"><span>₹</span><input class="amount" type="text" inputmode="decimal" placeholder="0.00" data-charge="Insurance"></div></div>
     <div class="charge-row"><span class="charge-index">04</span><div class="q-charge-name">ROAD TAX + REGISTRATION</div><div class="amount-wrap"><span>₹</span><input class="amount" type="text" inputmode="decimal" placeholder="0.00" data-charge="Road Tax + Registration"></div></div>
     <div class="charge-row"><span class="charge-index">05</span><div class="q-charge-name">HYPOTHECATION FEES</div><div class="amount-wrap"><span>₹</span><input class="amount" type="text" inputmode="decimal" placeholder="0.00" data-charge="Hypothecation Fees"></div></div>
     <div class="charge-row"><span class="charge-index">06</span><div class="q-charge-name">CORPORATION TAX</div><div class="amount-wrap"><span>₹</span><input class="amount" type="text" inputmode="decimal" placeholder="0.00" data-charge="Corporation Tax"></div></div>
@@ -2495,6 +2500,11 @@ const demoQuotes=[];
 let quoteRecords;
 try{quoteRecords=JSON.parse(localStorage.getItem(quoteStoreKey)||'null')||demoQuotes.map(x=>({...x}));}catch(e){quoteRecords=demoQuotes.map(x=>({...x}));}
 function money(n){return '₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}
+function selectInsurancePlan(button){
+ const row=button.closest('.charge-row');if(!row)return;
+ row.querySelectorAll('.insurance-plan-btn').forEach(b=>b.classList.toggle('is-selected',b===button));
+ const input=row.querySelector('.amount');if(input)input.dataset.insurancePlan=button.dataset.plan||'';
+}
 function nextQuoteNumber(){const customer=String(document.getElementById('qCustomer')?.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('en-IN');const dept=String(currentQuoteDepartment||'Personal').trim().toUpperCase();const prefix=({PERSONAL:'PV',PV:'PV',EV:'EV',COMMERCIAL:'CV',CV:'CV',LMM:'LMM',LLM:'LMM'})[dept]||'PV';const d=new Date();const date=String(d.getDate()).padStart(2,'0')+String(d.getMonth()+1).padStart(2,'0')+String(d.getFullYear()).slice(-2);return prefix+'-'+date+'-AUTO - '+(customer||'CUSTOMER NAME')}
 function updateQuoteNumber(){const el=document.getElementById('quoteNumber');if(!el)return;const customer=String(document.getElementById('qCustomer')?.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('en-IN');const editing=document.querySelector('#view-quotation .card-head .pill')?.textContent?.trim()==='EDIT MODE';if(editing){const serial=String(el.textContent||'').match(/(?:PV|EV|CV|LMM)-\d{6}-\d{4}$/i)?.[0];if(serial&&customer)el.textContent=customer+' - '+serial.toUpperCase();return;}if(el.dataset.saved==='true')return;el.textContent=nextQuoteNumber()}
 function isDiscountChargeRow(r){
@@ -2537,7 +2547,9 @@ function getQuotePayload(){
  const items=[];
  // Save normal charges first, then exactly the two fixed discount rows.
  charges.querySelectorAll('.charge-row').forEach(r=>{
-  const name=(r.querySelector('.amount')?.dataset.charge||r.querySelector('.q-charge-name')?.textContent||r.querySelector('.q-charge-name')?.value||r.querySelector('select')?.value||r.querySelector('.q-charge-editable')?.value||'Charge').trim();
+  let name=(r.querySelector('.amount')?.dataset.charge||r.querySelector('.q-charge-name')?.textContent||r.querySelector('.q-charge-name')?.value||r.querySelector('select')?.value||r.querySelector('.q-charge-editable')?.value||'Charge').trim();
+  const selectedPlan=r.querySelector('.insurance-plan-btn.is-selected')?.dataset.plan||r.querySelector('.amount')?.dataset.insurancePlan||'';
+  if(selectedPlan&&/insurance/i.test(name)&&!new RegExp('\\\\b'+selectedPlan.replace('+','\\\\+')+'\\\\b').test(name))name=name+' ('+selectedPlan+')';
   const amount=Math.max(0,Math.round(Number(r.querySelector('.amount')?.value)||0));
   items.push({name,amount,discount:false,custom:r.dataset.customCharge==='true'});
  });
@@ -2888,6 +2900,7 @@ function saveQuote(printAfter){
 function amountINR(n){return '₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}
 function printQuoteDocument(q){ return printQuoteDocumentPaper(q); }
 function resetQuotationForm(){
+ const moreCustomerDetails=document.querySelector('#view-quotation .quote-more');if(moreCustomerDetails)moreCustomerDetails.open=true;
  window.selectedStockQuoteVehicle=null;
  ['qCustomer','qPhone','qAddress','qCustomerGSTIN','qVehicleNos','qHypo','qVehicle','qVariant','qColour','qContactPerson','qContactMobile','qSalesMobile'].forEach(id=>{const e=document.getElementById(id);if(e)e.value=''});
  setQuotationDateTime();
@@ -3031,6 +3044,7 @@ function quoteApplyPriceList(selectedMatch){
   const wrap=document.createElement('div');wrap.className='amount-wrap';
   const currency=document.createElement('span');currency.textContent='₹';
   const input=document.createElement('input');input.className='amount';input.type='text';input.inputMode='decimal';input.placeholder='0.00';input.value=wholeRupees(part.value).toFixed(2);input.dataset.charge=String(part.label||'Other');
+  if(/insurance/i.test(String(part.label||''))){const plan=document.createElement('span');plan.className='insurance-plan-toggle';plan.setAttribute('role','group');plan.setAttribute('aria-label','Insurance plan');['1+2','3+3'].forEach(value=>{const button=document.createElement('button');button.type='button';button.className='insurance-plan-btn';button.dataset.plan=value;button.textContent=value;button.addEventListener('click',()=>selectInsurancePlan(button));plan.appendChild(button);});name.appendChild(plan);}
   if(Array.isArray(part.insuranceOptions)&&part.insuranceOptions.length>1){
    const selector=document.createElement('select');selector.className='q-insurance-option';selector.setAttribute('aria-label','Select insurance option');
    part.insuranceOptions.forEach((option,index)=>{const opt=document.createElement('option');opt.value=String(option.value);opt.textContent=option.label+' · '+money(option.value);selector.appendChild(opt);if(index===0)opt.selected=true;});
