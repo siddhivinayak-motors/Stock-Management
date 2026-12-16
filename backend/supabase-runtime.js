@@ -796,7 +796,7 @@
     const organizationWide=currentProfile?.is_super_admin===true||['super admin','admin','general manager','manager'].includes(role);
     const out=[];let from=0,chunk=500;
     while(true){
-      let query=db().from('quotations').select('*,quotation_items(*)').eq('department',toDatabaseDepartment(department));
+      let query=db().from('quotations').select('id,quote_number,department,customer_name,phone,creator_city,address,customer_gstin,sales_mobile,vehicle_count,hypo,model,variant,colour,created_at,sales_person,created_by,created_by_name,contact_person,contact_mobile,email,branch_address,helpline,pan,gstin,total,subtotal,discount,amount_words,terms,bank_details,print_count,quote_date,quotation_items(line_no,particulars,amount,is_discount,is_custom)').eq('department',toDatabaseDepartment(department));
       // Individual employees see only their own quotations. Manager visibility is
       // scoped by city + assigned department in Supabase RLS; Admin/GM see all.
       if(!organizationWide) query=query.eq('created_by',currentUser.id);
