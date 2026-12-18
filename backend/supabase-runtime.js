@@ -302,12 +302,15 @@
       const activeDept=typeof currentQuoteDepartment!=='undefined'?currentQuoteDepartment:'Personal';
       const query=quoteSearchNorm([model.value,variant.value,colour.value].filter(Boolean).join(' '));
       if(!query){hide();return;}
-      if(!window.SVMBackend?.canAccessDepartment?.(activeDept)){hide();if(typeof notify==='function')notify('You do not have access to the '+activeDept+' department.');return;}
-      box.hidden=false;box.innerHTML='<div class="q-stock-empty">Searching '+esc(activeDept)+' Price List…</div>';
+      const allowedDepts=typeof window.SVMBackend?.allowedDepartments==='function'
+        ?window.SVMBackend.allowedDepartments().filter(department=>window.SVMBackend.canAccessDepartment?.(department))
+        :[activeDept].filter(department=>window.SVMBackend?.canAccessDepartment?.(department));
+      if(!allowedDepts.length){hide();if(typeof notify==='function')notify('No department access is assigned to your account.');return;}
+      box.hidden=false;box.innerHTML='<div class="q-stock-empty">Searching your permitted Price Lists…</div>';
       try{
         if(!window.SVMBackend||typeof window.SVMBackend.loadPriceLists!=='function')throw new Error('Price List service unavailable');
         await window.SVMBackend.loadPriceLists();
-        const rows=((window.plData&&window.plData[activeDept])||[]).map(row=>({...row,department:row.department||activeDept}));
+        const rows=allowedDepts.flatMap(department=>((window.plData&&window.plData[department])||[]).map(row=>({...row,department:row.department||department})));
         const tokens=query.split(/\s+/).filter(Boolean);
         const matches=rows.map(row=>{
           const vehicle=quoteSearchNorm(row.vehicle),variantText=quoteSearchNorm(row.variant),colourText=quoteSearchNorm(row.colour);
@@ -322,7 +325,7 @@
           if(row.department===activeDept)score+=3;
           return {...row,_searchScore:score};
         }).filter(Boolean).sort((a,b)=>b._searchScore-a._searchScore||String(a.vehicle||'').localeCompare(String(b.vehicle||''))||String(a.variant||'').localeCompare(String(b.variant||''))||String(a.colour||'').localeCompare(String(b.colour||'')));
-        if(!matches.length){box.innerHTML='<div class="q-stock-empty">No matching Model / Variant / Colour found in the '+esc(activeDept)+' Price List.</div>';return;}
+        if(!matches.length){box.innerHTML='<div class="q-stock-empty">No matching Model / Variant / Colour found in your permitted department Price Lists ('+allowedDepts.map(esc).join(', ')+').</div>';return;}
         box.innerHTML='<div class="q-stock-count">'+matches.length+' '+esc(activeDept)+' Price List match(es)</div>'+matches.slice(0,100).map((row,i)=>'<button type="button" class="q-stock-option" data-quote-price-index="'+i+'"><span class="q-stock-main"><b>'+esc(row.vehicle||'—')+'</b><span>'+esc(row.variant||'Variant not listed')+' · '+esc(row.colour||'Colour not listed')+'</span></span><span class="q-stock-meta"><small>'+esc(row.department||'PRICE LIST')+'</small></span></button>').join('')+(matches.length>100?'<div class="q-stock-count">Showing first 100 matches. Add more model, variant or colour text to narrow the list.</div>':'');
         box.querySelectorAll('[data-quote-price-index]').forEach(button=>button.addEventListener('click',async()=>{
           const row=matches[Number(button.dataset.quotePriceIndex)];if(!row)return;
