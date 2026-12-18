@@ -2911,11 +2911,28 @@ function resetQuotationForm(){
  updateQuoteNumber();calc();
 }
 
-function refreshQuotePriceSuggestions(){
- const list=document.getElementById('qModelSuggestions');if(!list)return;
- const data=(plData&&plData[currentQuoteDepartment])||[];
- const names=[...new Set(data.map(x=>x.vehicle).filter(Boolean))];
- list.innerHTML=names.map(n=>`<option value="${esc(n)}"></option>`).join('');
+function refreshQuotePriceSuggestions(query=''){
+ const list=document.getElementById('qPriceSuggestions');if(!list)return;
+ const all=Object.entries(plData||{}).flatMap(([department,rows])=>(rows||[]).map(row=>({name:String(row.vehicle||'').trim(),department})));
+ const unique=[...new Map(all.filter(x=>x.name).map(x=>[x.department+'|'+x.name.toUpperCase(),x])).values()];
+ const q=String(query||'').trim().toUpperCase();
+ const matches=(q?unique.filter(x=>x.name.toUpperCase().includes(q)):unique).sort((a,b)=>a.name.localeCompare(b.name));
+ const shown=matches.slice(0,30);
+ list.innerHTML=shown.map(x=>`<button type="button" class="q-stock-suggestion" role="option" data-model="${esc(x.name)}" data-department="${esc(x.department)}"><span>${esc(x.name)}</span><small>${esc(x.department)}</small></button>`).join('');
+ list.hidden=!shown.length;
+}
+function initQuoteModelSearch(){
+ const input=document.getElementById('qVehicle'),list=document.getElementById('qPriceSuggestions');if(!input||!list)return;
+ input.setAttribute('aria-controls','qPriceSuggestions');input.setAttribute('aria-autocomplete','list');
+ input.addEventListener('input',()=>refreshQuotePriceSuggestions(input.value));
+ input.addEventListener('focus',()=>refreshQuotePriceSuggestions(input.value));
+ list.addEventListener('click',event=>{
+  const option=event.target.closest('[data-model]');if(!option)return;
+  input.value=option.dataset.model||'';
+  list.hidden=true;
+  input.dispatchEvent(new Event('change',{bubbles:true}));
+ });
+ document.addEventListener('click',event=>{if(!event.target.closest('#qVehicle')&&!event.target.closest('#qPriceSuggestions'))list.hidden=true;});
 }
 function setQuotationDepartment(department){
  const allowed=['Personal','EV','Commercial','LMM'];
@@ -3090,6 +3107,7 @@ async function quoteAutoFillPrice(){
   console.error('Quotation Price List lookup failed:',error);
  }
 }
+initQuoteModelSearch();
 document.getElementById('qVehicle').addEventListener('change',quoteAutoFillPrice);
 document.getElementById('qVariant').addEventListener('change',quoteAutoFillPrice);
 document.getElementById('qColour').addEventListener('change',quoteAutoFillPrice);
