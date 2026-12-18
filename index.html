@@ -2446,7 +2446,21 @@ document.querySelectorAll('.nav-item.group[data-group]').forEach(button=>button.
 }));
 window.addEventListener('svm:ready',applySidebarDepartmentState);
 if(window.SVMBackend?.user?.id)applySidebarDepartmentState();
-document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>showPage(b.dataset.go)));
+document.querySelectorAll('[data-go]').forEach(b=>b.addEventListener('click',()=>{
+ const page=b.dataset.go;
+ if(page==='quotation'){
+  const allowed=window.SVMBackend?.allowedDepartments?.().filter(department=>window.SVMBackend?.canAccessDepartment?.(department))||[];
+  if(!allowed.length){toast('No department access is assigned to your account.');return;}
+  const initialDepartment=allowed.includes(currentQuoteDepartment)?currentQuoteDepartment:allowed[0];
+  if(typeof window.setQuotationDepartment==='function'&&!window.setQuotationDepartment(initialDepartment))return;
+  loadDepartmentQuotes();
+  refreshQuotePriceSuggestions();
+  showPage('quotation');
+  updateQuoteNumber();calc();renderQuoteManagement();
+  return;
+ }
+ showPage(page);
+}));
 let currentStockDepartment='Personal';
 function openDepartmentStock(department,key,card){
  document.querySelectorAll('.department-card').forEach(c=>c.classList.remove('selected'));
@@ -2919,7 +2933,9 @@ function resetQuotationForm(){
 
 function refreshQuotePriceSuggestions(query=''){
  const list=document.getElementById('qPriceSuggestions');if(!list)return;
- const all=Object.entries(plData||{}).flatMap(([department,rows])=>(rows||[]).map(row=>({name:String(row.vehicle||'').trim(),department})));
+ const allowedDepartments=window.SVMBackend?.allowedDepartments?.().filter(department=>window.SVMBackend?.canAccessDepartment?.(department))||[];
+ const allowedSet=new Set(allowedDepartments.map(department=>String(department).toLowerCase()));
+ const all=Object.entries(plData||{}).filter(([department])=>allowedSet.has(String(department).toLowerCase())).flatMap(([department,rows])=>(rows||[]).map(row=>({name:String(row.vehicle||'').trim(),department})));
  const unique=[...new Map(all.filter(x=>x.name).map(x=>[x.department+'|'+x.name.toUpperCase(),x])).values()];
  const q=String(query||'').trim().toUpperCase();
  const matches=(q?unique.filter(x=>x.name.toUpperCase().includes(q)):unique).sort((a,b)=>a.name.localeCompare(b.name));
