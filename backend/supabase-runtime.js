@@ -516,7 +516,7 @@
     await loadPriceLists();
     const departments=['Personal','EV','Commercial','LMM'];
     const toDatabaseDepartment=department=>department==='LMM'?'LLM':department;
-    const normKey=value=>String(value==null?'':value).toUpperCase().replace(/\\bBS[\\s_.-]*6(?:\\.?2)?\\b/g,' ').replace(/\\bREFRESH\\b|\\bNEW\\b/g,' ').replace(/[^A-Z0-9]/g,'');
+    const normKey=value=>String(value==null?'':value).toUpperCase().replace(/\+/g,' PLUS ').replace(/\bBS[\s_.-]*6(?:\.?2)?\b/g,' ').replace(/\bREFRESH\b|\bNEW\b/g,' ').replace(/\bSPT\b/g,' SPORTEQ ').replace(/\bLNCH\b/g,' LAUNCH ').replace(/[^A-Z0-9]/g,'');
     const identity=(dept,row)=>[dept,normKey(row.vehicle),normKey(row.variant),normKey(row.colour)].join('|');
     const signature=row=>{
       const d=row.other_data||row;

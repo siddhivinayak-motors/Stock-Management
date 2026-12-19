@@ -155,9 +155,9 @@
    if(!fileRows)throw new Error('No valid '+department+' price rows were found in '+file.name+'. Check the selected department file.');
    file.priceListDepartments=[department];fileObjects.push(file);
   }
-  var seen=new Set(),uniqueRows=[],duplicates=[];
-  all.forEach(function(x){var k=norm(x.department)+'|'+norm(x.vehicle)+'|'+norm(variantKey(x.variant))+'|'+norm(x.colour);if(seen.has(k)){duplicates.push(x.vehicle+' / '+x.variant);return;}seen.add(k);uniqueRows.push(x);});
-  return {rows:uniqueRows,files:files.map(function(f){return f.name;}),fileObjects:fileObjects,sheets:sheets,warnings:warnings,duplicates:duplicates,duplicatesSkipped:duplicates.length,department:department};
+  var seen=new Map(),uniqueRows=[],duplicates=[],duplicateConflicts=[];
+  function priceSignature(row){var components=(row.components||[]).map(function(p){return [String(p.label||'').trim().toLowerCase(),Number(p.value||0)];}).sort(function(a,b){return a[0].localeCompare(b[0]);});return JSON.stringify([Number(row.exShowroom||0),Number(row.rto||0),Number(row.tcs||0),Number(row.insurance||0),Number(row.other||0),Number(row.onRoadTotal||0),components]);} all.forEach(function(x){var k=norm(x.department)+'|'+norm(x.vehicle)+'|'+norm(variantKey(x.variant))+'|'+norm(x.colour),prior=seen.get(k);if(prior){duplicates.push(x.vehicle+' / '+x.variant);if(priceSignature(prior)!==priceSignature(x)){duplicateConflicts.push({vehicle:x.vehicle,variant:x.variant,firstExShowroom:Number(prior.exShowroom||0),duplicateExShowroom:Number(x.exShowroom||0),firstRto:Number(prior.rto||0),duplicateRto:Number(x.rto||0),firstSheet:prior.sourceSheet,duplicateSheet:x.sourceSheet});}return;}seen.set(k,x);uniqueRows.push(x);});
+  return {rows:uniqueRows,files:files.map(function(f){return f.name;}),fileObjects:fileObjects,sheets:sheets,warnings:warnings,duplicates:duplicates,duplicatesSkipped:duplicates.length,duplicateConflicts:duplicateConflicts,department:department};
  }
  function allowedDepartments(){
   var api=window.SVMBackend;
@@ -242,7 +242,7 @@
    if(!pending.rows.length)throw new Error('No price rows were detected. Check the workbook layout.');
    $('plUploadPreview').style.display='';
    $('plPreviewSummary').textContent=pending.rows.length+' '+department+' price row(s) detected from '+file.name+'.';
-   $('plPreviewWarnings').textContent=(pending.warnings.length?pending.warnings.join(' · ')+' ':'')+(pending.duplicates.length?pending.duplicates.length+' repeated model row(s) will be skipped. ':'')+'Department is fixed to '+department+'. Preview only — database has not been changed.';
+   $('plPreviewWarnings').textContent=(pending.warnings.length?pending.warnings.join(' · ')+' ':'')+(pending.duplicates.length?pending.duplicates.length+' repeated variant row(s) detected. ':'')+(pending.duplicateConflicts&&pending.duplicateConflicts.length?'BLOCKED: '+pending.duplicateConflicts.length+' duplicate variant(s) have conflicting prices. Correct the Excel file before publishing. ':'')+'Department is fixed to '+department+'. Preview only — database has not been changed.';
    showPreview(pending.rows);
    if($('plDepartmentUploadPanel'))$('plDepartmentUploadPanel').style.display='none';
    status(department+' upload preview ready. Review the rows before publishing.');
@@ -250,7 +250,7 @@
   finally{if(btn){btn.disabled=false;btn.textContent='＋  Upload Price List';}}
  }
  async function publish(){
-  if(!pending){status('Preview Excel files before saving.',true);return}var api=window.SVMBackend,btn=$('plPublishButton');
+  if(!pending){status('Preview Excel files before saving.',true);return}if(pending.duplicateConflicts&&pending.duplicateConflicts.length){status('Publishing blocked: '+pending.duplicateConflicts.length+' duplicate variant(s) have different prices. Correct the Excel file and upload again.',true);return}var api=window.SVMBackend,btn=$('plPublishButton');
   if(!api||!api.publishPriceList){status('Secure backend is not ready. Refresh and try again.',true);return}
   if(!api.has('price_list_management','create')){status('You do not have permission to upload price lists.',true);return}
   var groups={};pending.rows.forEach(function(x){(groups[x.department]||(groups[x.department]=[])).push(x)});if(btn){btn.disabled=true;btn.textContent='Saving…'}
