@@ -2286,7 +2286,7 @@ td,.data-table td{font-size:13px;line-height:1.45}
 
 
 <section class="view" id="view-stock-hold-central">
- <div class="page-head"><div><div class="eyebrow">STOCK CONTROL</div><h1>Stock Hold Management</h1><div class="subtitle">Department-wise hold requests, approvals and history</div></div><button class="btn" onclick="holdRender()">⟳ &nbsp;Refresh</button></div>
+ <div class="page-head"><div><div class="eyebrow">STOCK CONTROL</div><h1>Stock Hold Management</h1><div class="subtitle">Department-wise hold requests, approvals and history</div></div><div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn primary" id="printCommercialHoldList" onclick="window.printCommercialHoldList?.()" hidden>Print Commercial Hold List</button><button class="btn" onclick="holdRender()">⟳ &nbsp;Refresh</button></div></div>
  <div id="selectedStockHoldContext" class="selected-stock-context" hidden aria-live="polite"></div>
  <div class="stats-grid" style="margin-bottom:16px">
   <div class="stat-card"><span>Pending Requests</span><strong id="holdPendingCount">0</strong></div><div class="stat-card"><span>Approved</span><strong id="holdApprovedCount">0</strong></div><div class="stat-card"><span>Rejected</span><strong id="holdRejectedCount">0</strong></div><div class="stat-card"><span>Currently On Hold</span><strong id="holdOnCount">0</strong></div>
@@ -3148,6 +3148,6 @@ quoteDiscounts.addEventListener('change',calc);
 </script>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.119.1"></script>
-<script src="./backend/supabase-runtime.js?v=commercial-otf-stock-picker-20261226-v2"></script>
+<script src="./backend/supabase-runtime.js?v=commercial-hold-approval-20261226-v3"></script>
 <script src="./backend/price-list-module.js?v=price-list-whole-rupees-20261212"></script>
 </body></html>
