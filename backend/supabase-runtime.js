@@ -1963,6 +1963,8 @@
       const subtitle=$('view-stock-hold-central')?.querySelector('.page-head .subtitle');
       if(title)title.textContent=currentHoldDepartment?currentHoldDepartment+' Stock Hold Management':'Central Stock Hold Management';
       if(subtitle)subtitle.textContent=currentHoldDepartment?currentHoldDepartment+' · Hold requests, approvals and history':'Requests across your authorized departments';
+      const printBtn=$('printCommercialHoldList');
+      if(printBtn)printBtn.hidden=currentHoldDepartment!=='Commercial';
       $('holdRows').innerHTML=filtered.length?filtered.map(x=>'<tr><td>'+new Date(x.date).toLocaleString()+'</td><td>'+esc(x.dept)+'</td><td>'+esc(x.vehicle)+'</td><td>'+esc(x.variant||'—')+'</td><td>'+esc(x.vin)+'</td><td>'+esc(x.customer_name||'—')+'</td><td>'+esc(x.customer_mobile||'—')+'</td><td>'+esc(x.submittedBy)+'</td><td>'+esc(x.reason)+'</td><td>'+esc(x.status)+'</td><td>'+esc(x.approverName)+'</td><td>'+esc(x.approvedAt)+'</td><td>'+(canManageHolds()&&has('stock_hold_management','approve')&&x.status==='Pending'?'<button class="btn small" data-hold-approve="'+esc(x.id)+'">Approve</button> <button class="btn small" data-hold-reject="'+esc(x.id)+'">Reject</button>':'—')+'</td></tr>').join(''):'<tr><td colspan="13">No matching requests.</td></tr>';
       $('holdPendingCount').textContent=rows.filter(x=>x.status==='Pending').length;
       $('holdApprovedCount').textContent=rows.filter(x=>x.status==='Approved').length;
@@ -1974,6 +1976,16 @@
       $('holdRows').querySelectorAll('[data-hold-approve]').forEach(b=>b.onclick=()=>decideHold(b.dataset.holdApprove,'Approved').catch(e=>notify(e.message)));
       $('holdRows').querySelectorAll('[data-hold-reject]').forEach(b=>b.onclick=()=>decideHold(b.dataset.holdReject,'Rejected').catch(e=>notify(e.message)));
     }catch(e){console.error(e);notify(e.message);}
+  };
+  window.printCommercialHoldList = () => {
+    if(currentHoldDepartment!=='Commercial')throw new Error('Commercial Stock Hold print is available only in Commercial department.');
+    const rows=(holdItems||[]).filter(x=>x.dept==='Commercial'&&x.status==='Approved');
+    if(!rows.length){notify('No approved Commercial holds to print.');return;}
+    const escPrint=v=>String(v??'').replace(/[&<>"]/g,ch=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+    const w=window.open('','_blank','width=1100,height=800');
+    if(!w){notify('Allow pop-ups to print the Commercial Hold Register.');return;}
+    w.document.write('<!doctype html><html><head><title>Commercial Stock Hold Register</title><style>body{font:12px Arial,sans-serif;color:#222;margin:24px}h1{font-size:21px;margin:0 0 5px}p{margin:0 0 16px;color:#555}.meta{margin-bottom:14px;font-weight:bold}table{width:100%;border-collapse:collapse}th,td{border:1px solid #999;padding:7px;text-align:left;vertical-align:top}th{background:#eee;font-size:10px} @page{size:A4 landscape;margin:12mm}</style></head><body><h1>Commercial Stock Hold Register</h1><p>Approved vehicle holds · Siddhivinayak Mahindra</p><div class="meta">Total Vehicles On Hold: '+rows.length+' &nbsp; | &nbsp; Printed: '+escPrint(new Date().toLocaleString())+'</div><table><thead><tr><th>Sr.</th><th>Request Date</th><th>Vehicle / Model</th><th>Variant / Colour</th><th>Chassis Number</th><th>Customer Name</th><th>Mobile</th><th>Executive</th><th>Reason</th><th>Approved By</th><th>Approval Date</th></tr></thead><tbody>'+rows.map((x,i)=>'<tr><td>'+(i+1)+'</td><td>'+escPrint(new Date(x.created_at||x.date).toLocaleDateString())+'</td><td>'+escPrint(x.vehicle)+'</td><td>'+escPrint(x.variant||'—')+'</td><td>'+escPrint(x.vin)+'</td><td>'+escPrint(x.customer_name||'—')+'</td><td>'+escPrint(x.customer_mobile||'—')+'</td><td>'+escPrint(x.executive||'—')+'</td><td>'+escPrint(x.reason)+'</td><td>'+escPrint(x.approver_name||'—')+'</td><td>'+escPrint(x.approved_at?new Date(x.approved_at).toLocaleString():'—')+'</td></tr>').join('')+'</tbody></table><script>window.onload=()=>window.print()<\/script></body></html>');
+    w.document.close();
   };
   function renderSelectedStockContext(){
     const box=$('selectedStockHoldContext');if(!box)return;
