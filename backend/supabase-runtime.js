@@ -2766,7 +2766,7 @@
     const now=new Date(),date=now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0');
     const orderNo='OTF-'+code+'-'+date+'-'+now.getTime().toString().slice(-6)+'-'+Math.random().toString(36).slice(2,5).toUpperCase();
     return {
-      order_number:orderNo,department:toDatabaseDepartment(otfDepartment),quotation_id:q.id,vehicle_id:v.id||null,is_external_vehicle:!!v.external,
+      order_number:orderNo,department:toDatabaseDepartment(otfDepartment),quotation_id:q.id,vehicle_id:v.id||null,is_external_vehicle:!!v.external,created_by:currentUser.id,
       customer_name:otfValue('otfCustomerName'),phone:otfDigits(otfValue('otfCustomerPhone')),
       address,city:otfValue('otfCity'),district:otfValue('otfDistrict'),
       customer_gstin:otfValue('otfCustomerGstin'),aadhaar_number:aadhaar||null,pan_number:pan||null,
