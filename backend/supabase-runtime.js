@@ -2953,8 +2953,31 @@ th{background:#f0f2f4;font-weight:700}
         if($('otfSaveOrder'))$('otfSaveOrder').textContent='Save OTF Order Book';
         if($('otfSavePrintOrder'))$('otfSavePrintOrder').textContent='Save & Print A4';
       }else{
-        saved=await call(db().from('otf_order_books').insert(payload).select('*').single());
-        await audit('otf_management','create','Created OTF Order Book','otf_order_book',saved.id,{order_number:saved.order_number,department:saved.department,quotation_id:saved.quotation_id,vehicle_id:saved.vehicle_id});
+        // Commercial: one active OTF per quotation. Re-saving the same quotation
+        // updates its existing OTF instead of creating a second order book.
+        let existingCommercialOtf=null;
+        if(otfDepartment==='Commercial'){
+          existingCommercialOtf=await call(db().from('otf_order_books')
+            .select('id,order_number,created_by,status')
+            .eq('department','Commercial')
+            .eq('quotation_id',payload.quotation_id)
+            .in('status',['BOOKED','IN PROCESS','DELIVERED'])
+            .order('created_at',{ascending:true})
+            .limit(1)
+            .maybeSingle());
+        }
+        if(existingCommercialOtf){
+          if(!has('otf_management','edit'))throw new Error('This quotation already has OTF '+existingCommercialOtf.order_number+'. Edit permission is required to update the existing OTF; a duplicate will not be created.');
+          payload.order_number=existingCommercialOtf.order_number;
+          saved=await call(db().from('otf_order_books')
+            .update({...payload,updated_by:currentUser.id,updated_at:new Date().toISOString()})
+            .eq('id',existingCommercialOtf.id)
+            .select('*').single());
+          await audit('otf_management','edit','Updated existing Commercial OTF for the same quotation','otf_order_book',saved.id,{order_number:saved.order_number,department:saved.department,quotation_id:saved.quotation_id,vehicle_id:saved.vehicle_id});
+        }else{
+          saved=await call(db().from('otf_order_books').insert(payload).select('*').single());
+          await audit('otf_management','create','Created OTF Order Book','otf_order_book',saved.id,{order_number:saved.order_number,department:saved.department,quotation_id:saved.quotation_id,vehicle_id:saved.vehicle_id});
+        }
       }
       await loadOtfManagement(otfDepartment).catch(()=>{});
       otfSetStatus((wasEditing?'Updated successfully: ':'Saved successfully: ')+saved.order_number);
