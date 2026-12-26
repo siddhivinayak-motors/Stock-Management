@@ -2589,7 +2589,7 @@
   async function activateOtfStockVehicle(row,activeBooking=null){
     if(!otfSelectedQuote)throw new Error('Select a quotation first.');
     if(!row?.chassis_number)throw new Error('This Stock Register record has no chassis number. Please correct the stock record first.');
-    if(!otfVehicleCompatibility(row,otfSelectedQuote).ok)throw new Error('Vehicle mismatch: selected Stock Register vehicle does not match the quotation Model + Variant.');
+    if(otfDepartment!=='Commercial'&&!otfVehicleCompatibility(row,otfSelectedQuote).ok)throw new Error('Vehicle mismatch: selected Stock Register vehicle does not match the quotation Model + Variant.');
     if(!activeBooking){
       const active=await call(db().from('otf_order_books').select('id,order_number,chassis_number,status').in('status',['BOOKED','IN PROCESS','DELIVERED']).limit(5000));
       activeBooking=active.find(x=>otfNorm(x.chassis_number)===otfNorm(row.chassis_number)&&x.id!==otfEditingId)||null;
@@ -2612,7 +2612,7 @@
       call(db().from('otf_order_books').select('id,order_number,chassis_number,status').in('status',['BOOKED','IN PROCESS','DELIVERED']).limit(5000))
     ]);
     const booked=new Map(bookings.filter(x=>x.chassis_number).map(x=>[otfNorm(x.chassis_number),x]));
-    const candidates=stock.filter(v=>otfVehicleCompatibility(v,otfSelectedQuote).ok).map(v=>({...v,activeOtf:booked.get(otfNorm(v.chassis_number))||null}));
+    const candidates=(otfDepartment==='Commercial'?stock:stock.filter(v=>otfVehicleCompatibility(v,otfSelectedQuote).ok)).map(v=>({...v,activeOtf:booked.get(otfNorm(v.chassis_number))||null}));
     if(!candidates.length){box.innerHTML='<div class="q-stock-empty">No matching chassis found for this Model + Variant in '+esc(otfDepartment)+' Stock Register. Use “Add New Vehicle — Outside Dealership” if the vehicle is sourced externally.</div>';return;}
     box.innerHTML='<div class="q-stock-count">'+candidates.length+' matching chassis in Stock Register · '+esc(otfSelectedQuote.model)+' / '+esc(otfSelectedQuote.variant)+'. Previously booked vehicles remain visible.</div>'+candidates.map((v,i)=>'<button type="button" class="q-stock-option" data-otf-stock-index="'+i+'"><span class="q-stock-main"><b>'+esc(v.chassis_number)+'</b><span>'+esc(v.model)+' / '+esc(v.variant)+' · '+esc(v.colour||'Colour not recorded')+'</span></span><span class="q-stock-meta"><b>'+esc(v.activeOtf?'Already OTF · '+v.activeOtf.status:(v.status||'')+' · '+(v.stage||''))+'</b><small>'+esc(v.place||'')+(v.activeOtf?' · '+esc(v.activeOtf.order_number||'Existing OTF'):'')+'</small></span></button>').join('');
     box.querySelectorAll('[data-otf-stock-index]').forEach(btn=>btn.addEventListener('click',async()=>{const v=candidates[Number(btn.dataset.otfStockIndex)];if(v)try{await activateOtfStockVehicle(v,v.activeOtf);}catch(e){notify(e.message);}}));
@@ -2630,11 +2630,11 @@
     const rowsBox=$('otfStockPickerRows'),count=$('otfStockPickerCount'),search=$('otfStockPickerSearch');
     rowsBox.innerHTML='<div class="notice">Loading live stock records…</div>';
     const [stock,bookings]=await Promise.all([
-      call(db().from('vehicles').select('id,department,chassis_number,engine_number,model,variant,seating,colour,status,stage,manufacturing_year,mfg_year_label,oem_invoice_date,place').eq('department',otfDepartment).order('model',{ascending:true}).limit(2000)),
+      call(db().from('vehicles').select('id,department,chassis_number,engine_number,model,variant,seating,colour,status,stage,manufacturing_year,mfg_year_label,oem_invoice_date,place').eq('department',otfDepartment).neq('stage','PENDING_EXIT').neq('stage','RETAIL').order('model',{ascending:true}).limit(2000)),
       call(db().from('otf_order_books').select('id,order_number,chassis_number,status').in('status',['BOOKED','IN PROCESS','DELIVERED']).limit(5000))
     ]);
     const booked=new Map(bookings.filter(x=>x.chassis_number).map(x=>[otfNorm(x.chassis_number),x]));
-    const list=stock.filter(v=>otfVehicleCompatibility(v,otfSelectedQuote).ok).map(v=>({...v,activeOtf:booked.get(otfNorm(v.chassis_number))||null}));
+    const list=(otfDepartment==='Commercial'?stock:stock.filter(v=>otfVehicleCompatibility(v,otfSelectedQuote).ok)).map(v=>({...v,activeOtf:booked.get(otfNorm(v.chassis_number))||null}));
     const render=()=>{
       const term=otfNorm(search.value);
       const filtered=list.filter(v=>!term||[v.model,v.variant,v.chassis_number,v.colour,v.engine_number,v.status,v.stage,v.place].some(x=>otfNorm(x).includes(term)));
