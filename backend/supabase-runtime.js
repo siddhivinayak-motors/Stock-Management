@@ -2702,9 +2702,14 @@
     set('otfEmail',q.email||'');set('otfAddress',q.address||'');set('otfCity','');set('otfDistrict','');set('otfHpa',q.hypo||'');
     if($('otfChassisInput'))$('otfChassisInput').value='';
     if($('otfVehicleVerified')){$('otfVehicleVerified').hidden=true;$('otfVehicleVerified').textContent='';}
-    if($('otfPrintPreview'))$('otfPrintPreview').disabled=true;
-    otfSetStatus('Quotation selected. Matching stock vehicles are loading.');
-    loadOtfChassisSuggestions().catch(e=>{const box=otfEnsureSuggestionUi();if(box){box.hidden=false;box.textContent='Could not load chassis suggestions: '+e.message;}});
+    if(otfDepartment==='Commercial'){
+      if($('otfPrintPreview'))$('otfPrintPreview').disabled=false;
+      otfSetStatus('Quotation selected. Commercial OTF can be saved now; vehicle and chassis details may be added later from Edit.');
+    }else{
+      if($('otfPrintPreview'))$('otfPrintPreview').disabled=true;
+      otfSetStatus('Quotation selected. Matching stock vehicles are loading.');
+      loadOtfChassisSuggestions().catch(e=>{const box=otfEnsureSuggestionUi();if(box){box.hidden=false;box.textContent='Could not load chassis suggestions: '+e.message;}});
+    }
   }
   function otfCollectRows(selector,fields){
     return [...document.querySelectorAll(selector)].map(row=>Object.fromEntries(fields.map(([key,sel])=>[key,row.querySelector(sel)?.value?.trim()||''])))
@@ -2736,14 +2741,16 @@
   }
   function buildOtfPayload(){
     if(!otfSelectedQuote)throw new Error('Select a quotation first.');
-    if(!otfVerifiedVehicle)throw new Error('Select a vehicle from Stock Register or choose Add New Vehicle — Outside Dealership.');
-    if(otfVerifiedVehicle.chassis_number&&otfVerifiedVehicle.activeOtfBooking&&otfVerifiedVehicle.activeOtfBooking.id!==otfEditingId)throw new Error('This chassis already has active OTF '+otfVerifiedVehicle.activeOtfBooking.order_number+' ('+otfVerifiedVehicle.activeOtfBooking.status+'). A duplicate active booking cannot be saved.');
+    const commercialDraft=otfDepartment==='Commercial';
+    if(!otfVerifiedVehicle&&!commercialDraft)throw new Error('Select a vehicle from Stock Register or choose Add New Vehicle — Outside Dealership.');
+    if(otfVerifiedVehicle?.chassis_number&&otfVerifiedVehicle?.activeOtfBooking&&otfVerifiedVehicle.activeOtfBooking.id!==otfEditingId)throw new Error('This chassis already has active OTF '+otfVerifiedVehicle.activeOtfBooking.order_number+' ('+otfVerifiedVehicle.activeOtfBooking.status+'). A duplicate active booking cannot be saved.');
     const address=otfValue('otfAddress');
-    if(!address)throw new Error('Enter the complete customer address.');
+    if(!address&&!commercialDraft)throw new Error('Enter the complete customer address.');
     const aadhaar=otfDigits(otfValue('otfAadhaar')),pan=otfValue('otfPan').toUpperCase();
     if(aadhaar&&aadhaar.length!==12)throw new Error('Aadhaar must contain 12 digits.');
     if(pan&&!/^[A-Z]{5}[0-9]{4}[A-Z]$/.test(pan))throw new Error('Enter a valid 10-character PAN number.');
-    const q=otfSelectedQuote,v=otfVerifiedVehicle,code=otfDeptCode[otfDepartment]||'PV';
+    const q=otfSelectedQuote,v=otfVerifiedVehicle||{id:null,chassis_number:null,engine_number:null,model:q.model||null,variant:q.variant||null,colour:q.colour||null,seating:null,status:null,stage:null,manufacturing_year:null,external:false};
+    const code=otfDeptCode[otfDepartment]||'PV';
     const now=new Date(),date=now.getFullYear()+String(now.getMonth()+1).padStart(2,'0')+String(now.getDate()).padStart(2,'0');
     const orderNo='OTF-'+code+'-'+date+'-'+now.getTime().toString().slice(-6)+'-'+Math.random().toString(36).slice(2,5).toUpperCase();
     return {
@@ -2756,10 +2763,10 @@
       hpa:otfValue('otfHpa'),dob:otfValue('otfDob')||null,marriage_anniversary:otfValue('otfAnniversary')||null,
       email:otfValue('otfEmail')||null,nominee:otfValue('otfNominee')||null,
       nominee_relationship:otfValue('otfNomineeRelation')||null,nominee_age:otfValue('otfNomineeAge')?Number(otfValue('otfNomineeAge')):null,
-      chassis_number:v.chassis_number||null,engine_number:v.engine_number||null,model:v.model||q.model,variant:v.variant||q.variant,colour:v.colour||q.colour||null,
+      chassis_number:v.chassis_number||null,engine_number:v.engine_number||null,model:v.model||q.model||null,variant:v.variant||q.variant||null,colour:v.colour||q.colour||null,
       sales_person:q.sales_person||currentProfile?.full_name||'',
       quotation_snapshot:(()=>{const quotationItems=(q.quotation_items||[]).sort((a,b)=>Number(a.line_no||0)-Number(b.line_no||0));const findOffer=label=>Number(quotationItems.find(x=>String(x.particulars||'').toUpperCase().includes(label))?.amount||0);const retailOffer=findOffer('RETAIL OFFER'),exchangeOffer=findOffer('EXCHANGE OFFER');const amounts=otfQuotationAmounts({...q,quotation_items:quotationItems});return {quote_number:q.quote_number,quote_date:q.quote_date,status:'Approved',branch_address:q.branch_address||'',subtotal:amounts.subtotal,discount:amounts.discount,total:amounts.total,retail_offer:retailOffer,exchange_offer:exchangeOffer,amount_words:amounts.amountWords,items:quotationItems.map(x=>({particulars:x.particulars,amount:Number(x.amount||0),is_discount:!!x.is_discount}))};})(),
-      vehicle_snapshot:{status:v.status,stage:v.stage,seating:v.seating||'',engine_number:v.engine_number||'',colour:v.colour||'',manufacturing_year:v.manufacturing_year,mfg_year_label:v.mfg_year_label||'',oem_invoice_date:v.oem_invoice_date||null,place:v.place||'',external:!!v.external,source:v.external?'OUTSIDE DEALERSHIP':null},
+      vehicle_snapshot:{status:v.status||null,stage:v.stage||null,seating:v.seating||'',engine_number:v.engine_number||'',colour:v.colour||'',manufacturing_year:v.manufacturing_year||null,mfg_year_label:v.mfg_year_label||'',oem_invoice_date:v.oem_invoice_date||null,place:v.place||'',external:!!v.external,source:v.external?'OUTSIDE DEALERSHIP':null,pending:!otfVerifiedVehicle},
       exchange_details:{model:otfValue('otfExchangeModel'),registration:otfValue('otfExchangeReg'),manufacturing_year:otfValue('otfExchangeYear'),old_value:otfNumber('otfExchangeValue'),extra_support:otfNumber('otfExchangeSupport'),total_value:otfNumber('otfExchangeTotal')},
       accessories_details:otfCollectRows('.otf-accessory-row',[['item','[data-acc="item"]'],['part_number','[data-acc="part"]'],['amount','[data-acc="amount"]']]),
       payment_details:otfCollectRows('.otf-payment-row',[['type','[data-pay="type"]'],['date','[data-pay="date"]'],['amount','[data-pay="amount"]'],['mode','[data-pay="mode"]']]),
@@ -2903,10 +2910,10 @@ th{background:#f0f2f4;font-weight:700}
     const r=otfManagementRows.find(x=>x.id===id);if(!r)return;
     window.otfOpenDepartment(r.department).then(()=>{
       otfEditingId=r.id;otfSelectedQuote={id:r.quotation_id,quote_number:r.quotation_snapshot?.quote_number||'',quote_date:r.quotation_snapshot?.quote_date||'',status:r.quotation_snapshot?.status||null,customer_name:r.customer_name,phone:r.phone,customer_gstin:r.customer_gstin,email:r.email,address:r.address,hypo:r.hpa,model:r.model,variant:r.variant,total:r.quotation_snapshot?.total||0,subtotal:r.quotation_snapshot?.subtotal||0,discount:r.quotation_snapshot?.discount||0,amount_words:r.quotation_snapshot?.amount_words||'',quotation_items:r.quotation_snapshot?.items||[],sales_person:r.sales_person};
-      otfVerifiedVehicle={id:r.vehicle_id||null,chassis_number:r.chassis_number,engine_number:r.engine_number,model:r.model,variant:r.variant,colour:r.colour,seating:r.vehicle_snapshot?.seating,status:r.vehicle_snapshot?.status,stage:r.vehicle_snapshot?.stage,manufacturing_year:r.vehicle_snapshot?.manufacturing_year,external:!!r.is_external_vehicle,source:r.vehicle_snapshot?.source||(r.is_external_vehicle?'OUTSIDE DEALERSHIP':null)};
+      otfVerifiedVehicle=(r.vehicle_id||r.is_external_vehicle||r.chassis_number)?{id:r.vehicle_id||null,chassis_number:r.chassis_number||null,engine_number:r.engine_number||null,model:r.model||null,variant:r.variant||null,colour:r.colour||null,seating:r.vehicle_snapshot?.seating,status:r.vehicle_snapshot?.status,stage:r.vehicle_snapshot?.stage,manufacturing_year:r.vehicle_snapshot?.manufacturing_year,external:!!r.is_external_vehicle,source:r.vehicle_snapshot?.source||(r.is_external_vehicle?'OUTSIDE DEALERSHIP':null)}:null;
       const set=(id,v)=>{if($(id))$(id).value=v??'';};
       set('otfCustomerName',r.customer_name);set('otfCustomerPhone',r.phone);set('otfCustomerGstin',r.customer_gstin);set('otfEmail',r.email);set('otfAddress',r.address);set('otfCity',r.city);set('otfDistrict',r.district);set('otfHpa',r.hpa);set('otfBookingAmount',r.booking_amount);set('otfBookingDate',r.booking_date);set('otfEnquiryNumber',r.enquiry_number);set('otfCustomerId',r.customer_id);set('otfInvoiceNumber',r.invoice_number);set('otfAadhaar',r.aadhaar_number);set('otfPan',r.pan_number);set('otfDob',r.dob);set('otfAnniversary',r.marriage_anniversary);set('otfNominee',r.nominee);set('otfNomineeRelation',r.nominee_relationship);set('otfNomineeAge',r.nominee_age);set('otfChassisInput',r.chassis_number);
-      if($('otfVehicleVerified')){$('otfVehicleVerified').hidden=false;$('otfVehicleVerified').textContent=(r.is_external_vehicle?'OUTSIDE DEALERSHIP · Not in Stock Register · ':'SELECTED FROM STOCK · ')+(r.chassis_number||'Chassis Pending')+' · '+r.model+' / '+(r.variant||'');}
+      if($('otfVehicleVerified')){$('otfVehicleVerified').hidden=false;$('otfVehicleVerified').textContent=!otfVerifiedVehicle?'VEHICLE DETAILS PENDING · Add chassis/model details later from this OTF edit screen.':(r.is_external_vehicle?'OUTSIDE DEALERSHIP · Not in Stock Register · ':'SELECTED FROM STOCK · ')+(r.chassis_number||'Chassis Pending')+' · '+(r.model||'Model Pending')+' / '+(r.variant||'');}
       if($('otfSelectedQuote')){$('otfSelectedQuote').hidden=false;$('otfSelectedQuote').textContent='Editing OTF '+r.order_number+' · '+r.customer_name;}
       const ex=r.exchange_details||{};set('otfExchangeModel',ex.model);set('otfExchangeReg',ex.registration);set('otfExchangeYear',ex.manufacturing_year);set('otfExchangeValue',ex.old_value);set('otfExchangeSupport',ex.extra_support);set('otfExchangeTotal',ex.total_value);
       $('otfPayments').innerHTML='';(r.payment_details||[]).forEach(p=>{addOtfPayment();const row=$('otfPayments').lastElementChild;if(row)for(const [k,v] of Object.entries({type:p.type,date:p.date,amount:p.amount,mode:p.mode}))row.querySelector('[data-pay="'+k+'"]').value=v??'';});updateOtfPaymentTotal();
@@ -2958,7 +2965,7 @@ th{background:#f0f2f4;font-weight:700}
 
       $('otfSaveOrder')?.addEventListener('click',()=>saveOtfOrder(false));
       $('otfSavePrintOrder')?.addEventListener('click',()=>saveOtfOrder(true));
-      $('otfPrintPreview')?.addEventListener('click',()=>{if(otfSelectedQuote&&otfVerifiedVehicle){const draft=buildOtfPayload();otfPrintDocument({...draft,order_number:'PREVIEW',created_at:new Date().toISOString()});}});
+      $('otfPrintPreview')?.addEventListener('click',()=>{if(otfSelectedQuote&&(otfVerifiedVehicle||otfDepartment==='Commercial')){const draft=buildOtfPayload();otfPrintDocument({...draft,order_number:'PREVIEW',created_at:new Date().toISOString()});}});
       $('otfAddPayment')?.addEventListener('click',addOtfPayment);
       $('otfAddAccessory')?.addEventListener('click',addOtfAccessory);
       $('otfManagementRefresh')?.addEventListener('click',()=>loadOtfManagement(otfManagementDepartment).catch(e=>notify(e.message)));
