@@ -2520,14 +2520,16 @@ const demoQuotes=[];
 let quoteRecords;
 try{quoteRecords=JSON.parse(localStorage.getItem(quoteStoreKey)||'null')||demoQuotes.map(x=>({...x}));}catch(e){quoteRecords=demoQuotes.map(x=>({...x}));}
 function money(n){return '₹'+Number(n||0).toLocaleString('en-IN',{minimumFractionDigits:2,maximumFractionDigits:2})}
-function selectInsurancePlan(button){
+window.selectInsurancePlan=function(button){
+ if(!button||!button.closest)return;
  const row=button.closest('.charge-row');if(!row)return;
  const wasSelected=button.classList.contains('is-selected');
  row.querySelectorAll('.insurance-plan-btn').forEach(b=>b.classList.remove('is-selected'));
  if(!wasSelected)button.classList.add('is-selected');
- const input=row.querySelector('.amount');if(input){if(wasSelected)delete input.dataset.insurancePlan;else input.dataset.insurancePlan=button.dataset.plan||'';}
+ const input=row.querySelector('.amount');
+ if(input){if(wasSelected)delete input.dataset.insurancePlan;else input.dataset.insurancePlan=button.dataset.plan||'';}
  if(typeof calc==='function')calc();
-}
+};
 function nextQuoteNumber(){const customer=String(document.getElementById('qCustomer')?.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('en-IN');const dept=String(currentQuoteDepartment||'Personal').trim().toUpperCase();const prefix=({PERSONAL:'PV',PV:'PV',EV:'EV',COMMERCIAL:'CV',CV:'CV',LMM:'LMM',LLM:'LMM'})[dept]||'PV';const d=new Date();const date=String(d.getDate()).padStart(2,'0')+String(d.getMonth()+1).padStart(2,'0')+String(d.getFullYear()).slice(-2);return prefix+'-'+date+'-AUTO - '+(customer||'CUSTOMER NAME')}
 function updateQuoteNumber(){const el=document.getElementById('quoteNumber');if(!el)return;const customer=String(document.getElementById('qCustomer')?.value||'').trim().replace(/\s+/g,' ').toLocaleUpperCase('en-IN');const editing=document.querySelector('#view-quotation .card-head .pill')?.textContent?.trim()==='EDIT MODE';if(editing){const serial=String(el.textContent||'').match(/(?:PV|EV|CV|LMM)-\d{6}-\d{4}$/i)?.[0];if(serial&&customer)el.textContent=customer+' - '+serial.toUpperCase();return;}if(el.dataset.saved==='true')return;el.textContent=nextQuoteNumber()}
 function isDiscountChargeRow(r){
