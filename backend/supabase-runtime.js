@@ -1216,7 +1216,7 @@
       // Ignore non-vehicle footer/formula rows (for example totals or finance notes).
       // Keep rows with a model or a plausible alphanumeric chassis so genuinely incomplete
       // vehicle records still appear in Review instead of being silently discarded.
-      const isVehicleChassis=v=>{const x=String(v??'').trim().toUpperCase();return /^(?=.*[A-Z])(?=.*\\d)[A-Z0-9]{7,20}$/.test(x);};
+      const isVehicleChassis=v=>{const x=String(v??'').trim().toUpperCase();return /^(?=.*[A-Z])(?=.*\d)[A-Z0-9]{7,20}$/.test(x);};
       const vehicleRaw=raw.map((r,i)=>({r,i})).filter(({r})=>{
         const keys=Object.keys(r||{});
         const find=(...names)=>{for(const n of names){const k=keys.find(x=>String(x).trim().toLowerCase().replace(/[^a-z0-9]/g,'')===String(n).trim().toLowerCase().replace(/[^a-z0-9]/g,''));if(k!==undefined)return r[k];}return '';};
@@ -1306,10 +1306,10 @@
     const matrix=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:true});
     const headerIndex=matrix.findIndex(row=>robinCellText(row?.[0]).toUpperCase()==='PARTICULARS');
     if(headerIndex<0) throw new Error('Tally Particulars header was not found. No data changed.');
-    let closingBalanceRowIndex=-1,closingBalanceCol=-1;
+    let closingBalanceCol=-1;
     for(let index=headerIndex;index<Math.min(matrix.length,headerIndex+5);index++){
       const col=(matrix[index]||[]).findIndex(v=>robinCellText(v).toUpperCase()==='CLOSING BALANCE');
-      if(col>=0){closingBalanceRowIndex=index;closingBalanceCol=col;break;}
+      if(col>=0){closingBalanceCol=col;break;}
     }
     if(closingBalanceCol<0) throw new Error('Tally Closing Balance column was not found below the Particulars header. No data changed.');
     const dateRange=matrix.slice(0,headerIndex).flat().map(robinCellText).find(x=>/\d{1,2}-[A-Za-z]{3}-\d{2}\s+to\s+\d{1,2}-[A-Za-z]{3}-\d{2}/i.test(x));
