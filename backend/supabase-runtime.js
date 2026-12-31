@@ -1020,6 +1020,17 @@ const discountDefs=[
         return discountRow(def.name,found?.amount||0,n+1);
       }).join('');
       $('charges').innerHTML=regularRows;
+      // Bind insurance controls directly in edit mode.
+      $('charges').querySelectorAll('.insurance-plan-btn').forEach(button=>{
+        button.addEventListener('click',()=>{
+          const row=button.closest('.charge-row');
+          if(!row)return;
+          row.querySelectorAll('.insurance-plan-btn').forEach(option=>option.classList.toggle('is-selected',option===button));
+          const input=row.querySelector('.amount');
+          if(input)input.dataset.insurancePlan=button.dataset.plan||'';
+          if(typeof calc==='function')calc();
+        });
+      });
       if($('quoteDiscounts'))$('quoteDiscounts').innerHTML=discountRows;
       if(typeof renumberCharges==='function')renumberCharges();
       if($('quotationPageTitle'))$('quotationPageTitle').textContent=currentQuoteDepartment+' — Edit Quotation';
