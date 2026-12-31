@@ -2861,8 +2861,10 @@ function numberWordsIndian(n){
 function calc(){
  let subtotal=0,discount=0;
  charges.querySelectorAll('.charge-row').forEach(r=>{
-  const val=Math.max(0,Math.round(Number(r.querySelector('.amount')?.value)||0));
-  subtotal+=val;
+  const insurance=/insurance/i.test(String(r.querySelector('.amount')?.dataset.charge||r.querySelector('.q-charge-name')?.textContent||''));
+  const selectedPlan=r.querySelector('.insurance-plan-btn.is-selected')?.dataset.plan||r.querySelector('.amount')?.dataset.insurancePlan||'';
+  if(insurance&&!selectedPlan)return;
+  subtotal+=Math.max(0,Math.round(Number(r.querySelector('.amount')?.value)||0));
  });
  quoteDiscounts.querySelectorAll('.charge-row').forEach(r=>{
   const val=Math.max(0,Math.round(Number(r.querySelector('.amount')?.value)||0));
@@ -3099,12 +3101,6 @@ function quoteApplyPriceList(selectedMatch){
   const currency=document.createElement('span');currency.textContent='₹';
   const input=document.createElement('input');input.className='amount';input.type='text';input.inputMode='decimal';input.placeholder='0.00';input.value=wholeRupees(part.value).toFixed(2);input.dataset.charge=String(part.label||'Other');
   if(/insurance/i.test(String(part.label||''))){const plan=document.createElement('span');plan.className='insurance-plan-toggle';plan.setAttribute('role','group');plan.setAttribute('aria-label','Insurance plan');['1+2','3+3'].forEach(value=>{const button=document.createElement('button');button.type='button';button.className='insurance-plan-btn';button.dataset.plan=value;button.textContent=value;button.addEventListener('click',()=>selectInsurancePlan(button));plan.appendChild(button);});name.appendChild(plan);input.dataset.charge='Insurance';}
-  if(Array.isArray(part.insuranceOptions)&&part.insuranceOptions.length>1){
-   const selector=document.createElement('select');selector.className='q-insurance-option';selector.setAttribute('aria-label','Select insurance option');
-   part.insuranceOptions.forEach((option,index)=>{const opt=document.createElement('option');opt.value=String(option.value);opt.textContent=option.label+' · '+money(option.value);selector.appendChild(opt);if(index===0)opt.selected=true;});
-   selector.addEventListener('change',()=>{const selected=part.insuranceOptions[selector.selectedIndex];if(!selected)return;input.value=wholeRupees(selected.value).toFixed(2);input.dataset.charge='Insurance ('+selected.label+')';name.firstChild.textContent='INSURANCE · '+selected.label;calc();});
-   name.textContent='INSURANCE · '+part.insuranceOptions[0].label;input.dataset.charge='Insurance ('+part.insuranceOptions[0].label+')';name.appendChild(selector);
-  }
   wrap.append(currency,input);row.append(number,name,wrap);
   // Price List rows are baseline rows and cannot be deleted.
   return row;
