@@ -2853,9 +2853,6 @@ function numberWordsIndian(n){
 function calc(){
  let subtotal=0,discount=0;
  charges.querySelectorAll('.charge-row').forEach(r=>{
-  const insurance=/insurance/i.test(String(r.querySelector('.amount')?.dataset.charge||r.querySelector('.q-charge-name')?.textContent||''));
-  const selectedPlan=r.querySelector('.insurance-plan-btn.is-selected')?.dataset.plan||r.querySelector('.amount')?.dataset.insurancePlan||'';
-  if(insurance&&!selectedPlan)return;
   subtotal+=Math.max(0,Math.round(Number(r.querySelector('.amount')?.value)||0));
  });
  quoteDiscounts.querySelectorAll('.charge-row').forEach(r=>{
