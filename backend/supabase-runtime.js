@@ -1213,6 +1213,17 @@
       if(!sn)throw new Error('STOCK worksheet not found. No data changed.');
       const raw=XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:'',raw:true});
       if(!raw.length)throw new Error('STOCK worksheet is empty.');
+      // Ignore non-vehicle footer/formula rows (for example totals or finance notes).
+      // Keep rows with a model or a plausible alphanumeric chassis so genuinely incomplete
+      // vehicle records still appear in Review instead of being silently discarded.
+      const isVehicleChassis=v=>{const x=String(v??'').trim().toUpperCase();return /^(?=.*[A-Z])(?=.*\\d)[A-Z0-9]{7,20}$/.test(x);};
+      const vehicleRaw=raw.map((r,i)=>({r,i})).filter(({r})=>{
+        const keys=Object.keys(r||{});
+        const find=(...names)=>{for(const n of names){const k=keys.find(x=>String(x).trim().toLowerCase().replace(/[^a-z0-9]/g,'')===String(n).trim().toLowerCase().replace(/[^a-z0-9]/g,''));if(k!==undefined)return r[k];}return '';};
+        const model=String(find('MODEL','MODEL NAME','VEHICLE MODEL')??'').trim();
+        const chassis=String(find('CHASSIS NUMBER','CHASSISNUMBER','CHASSIS','CHASSIS NO','CHASIS NUMBER','CHASIS NO')??'').trim();
+        return !!model||isVehicleChassis(chassis);
+      });
       const nk=k=>String(k??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
       const get=(r,...names)=>{const keys=Object.keys(r||{});for(const n of names){const k=keys.find(x=>nk(x)===nk(n));if(k!==undefined)return r[k];}return '';};
       const t=v=>String(v??'').trim();
@@ -1221,7 +1232,7 @@
       const dept=m=>{const x=t(m).toUpperCase();return x==='BEV'||x.includes('EV')||x.includes('ELECTRIC')||/^BE\s*6\b/.test(x)?'EV':'Personal';};
       const stages=new Set(['OPEN','HOLD','ALLOTED','DAMAGE','RETAIL','STOCK_OUT','DEMO','TRANSFER_OUT','OTHER','BILLING DONE','DEALER','DAMO']);
       const seen=new Set();let placeholderNo=0;
-      pratikStockPreviewRows=raw.map((r,i)=>{
+      pratikStockPreviewRows=vehicleRaw.map(({r,i})=>{
         const model=t(get(r,'MODEL','MODEL NAME','VEHICLE MODEL')),variant=t(get(r,'VARIENTS','VARIANTS','VARIANT'));
         const original=t(get(r,'CHASSIS NUMBER','CHASSISNUMBER','CHASSIS','CHASSIS NO','CHASIS NUMBER','CHASIS NO')).toUpperCase();
         const chassis=original||(model?'XXXX-'+String(++placeholderNo).padStart(3,'0'):'');
@@ -1245,7 +1256,7 @@
           place:t(get(r,'PLACE')),ageing:num(get(r,'AGEING')),stage,sc_name:t(get(r,'SC NAME')),
           customer_name:t(get(r,'CUSTOMER NAME')),alloted_date:dt(get(r,'ALLOTED DATE')),
           alloted_ageing:num(get(r,'ALLOTED AGEING')),source_row:i+2,decision};
-      }).filter(x=>x.model||x.chassis);
+      });
       if(!pratikStockPreviewRows.length)throw new Error('No vehicle rows found in STOCK worksheet.');
       const bad=pratikStockPreviewRows.filter(x=>x.decision!=='Ready');
       if(bad.length)throw new Error('Review found '+bad.length+' invalid rows. '+bad.slice(0,5).map(x=>'Excel row '+x.source_row+': '+x.decision).join(' · ')+'. No data changed.');
@@ -1295,19 +1306,23 @@
     const matrix=XLSX.utils.sheet_to_json(wb.Sheets[wb.SheetNames[0]],{header:1,defval:'',raw:true});
     const headerIndex=matrix.findIndex(row=>robinCellText(row?.[0]).toUpperCase()==='PARTICULARS');
     if(headerIndex<0) throw new Error('Tally Particulars header was not found. No data changed.');
-    const closingBalanceIndex=matrix.findIndex((row,index)=>index>=headerIndex && row.some(v=>robinCellText(v).toUpperCase()==='CLOSING BALANCE'));
-    if(closingBalanceIndex<0) throw new Error('Tally Closing Balance column was not found below the Particulars header. No data changed.');
+    let closingBalanceRowIndex=-1,closingBalanceCol=-1;
+    for(let index=headerIndex;index<Math.min(matrix.length,headerIndex+5);index++){
+      const col=(matrix[index]||[]).findIndex(v=>robinCellText(v).toUpperCase()==='CLOSING BALANCE');
+      if(col>=0){closingBalanceRowIndex=index;closingBalanceCol=col;break;}
+    }
+    if(closingBalanceCol<0) throw new Error('Tally Closing Balance column was not found below the Particulars header. No data changed.');
     const dateRange=matrix.slice(0,headerIndex).flat().map(robinCellText).find(x=>/\d{1,2}-[A-Za-z]{3}-\d{2}\s+to\s+\d{1,2}-[A-Za-z]{3}-\d{2}/i.test(x));
     if(!dateRange) throw new Error('Tally report period is missing. No data changed.');
     const grand=matrix.find(row=>robinCellText(row?.[0]).toUpperCase()==='GRAND TOTAL');
     if(!grand) throw new Error('Grand Total row is missing. This file may be incomplete.');
-    const reportTotal=Number(grand[2]);
+    const reportTotal=Number(String(grand[closingBalanceCol]??'').replace(/,/g,''));
     if(!Number.isInteger(reportTotal)||reportTotal<1) throw new Error('Grand Total quantity is invalid.');
     const rows=[], modelTotals=[];
     let currentModel='';
     for(let i=headerIndex+1;i<matrix.length;i++){
       const row=matrix[i]||[];
-      const first=robinCellText(row[0]), colour=robinCellText(row[1]), quantity=Number(row[2]);
+      const first=robinCellText(row[0]), colour=robinCellText(row[1]), quantity=Number(String(row[closingBalanceCol]??'').replace(/,/g,''));
       if(!first) continue;
       if(first.toUpperCase()==='GRAND TOTAL') break;
       const chassis=first.toUpperCase();
