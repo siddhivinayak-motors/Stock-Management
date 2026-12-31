@@ -1025,9 +1025,11 @@ const discountDefs=[
         button.addEventListener('click',()=>{
           const row=button.closest('.charge-row');
           if(!row)return;
-          row.querySelectorAll('.insurance-plan-btn').forEach(option=>option.classList.toggle('is-selected',option===button));
+          const wasSelected=button.classList.contains('is-selected');
+          row.querySelectorAll('.insurance-plan-btn').forEach(option=>option.classList.remove('is-selected'));
+          if(!wasSelected)button.classList.add('is-selected');
           const input=row.querySelector('.amount');
-          if(input)input.dataset.insurancePlan=button.dataset.plan||'';
+          if(input){if(wasSelected)delete input.dataset.insurancePlan;else input.dataset.insurancePlan=button.dataset.plan||'';}
           if(typeof calc==='function')calc();
         });
       });
