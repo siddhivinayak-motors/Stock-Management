@@ -999,8 +999,16 @@
       const isDiscountItem=x=>!!x.discount||/discount|\\bless\\b/i.test(String(x.name||''));
       const regularItems=allItems.filter(x=>!isDiscountItem(x));
       const discountItems=allItems.filter(isDiscountItem);
-      const regularRows=regularItems.map((x,n)=>{const removable=!!x.custom;return '<div class="charge-row"'+(removable?' data-custom-charge="true"':'')+'><span class="charge-index">'+String(n+1).padStart(2,'0')+'</span><div class="q-charge-name">'+esc(x.name)+'</div><div class="amount-wrap"><span>₹</span><input class="amount" type="text" inputmode="decimal" value="'+Number(x.amount||0).toFixed(2)+'" data-charge="'+escAttr(x.name)+'"></div>'+(removable?'<button class="icon-btn remove-charge" aria-label="Remove charge">×</button>':'')+'</div>';}).join('');
-      const discountDefs=[
+      const regularRows=regularItems.map((x,n)=>{
+         const removable=!!x.custom;
+         const itemName=String(x.name||'');
+         const insurance=/insurance/i.test(itemName);
+         const selectedPlan=(itemName.match(/\b(1\+2|3\+3)\b/)||[])[1]||'';
+         const cleanName=insurance?'INSURANCE':itemName;
+         const planButtons=insurance?'<span class="insurance-plan-toggle" role="group" aria-label="Insurance plan">'+['1+2','3+3'].map(plan=>'<button type="button" class="insurance-plan-btn'+(plan===selectedPlan?' is-selected':'')+'" data-plan="'+plan+'" onclick="selectInsurancePlan(this)">'+plan+'</button>').join('')+'</span>':'';
+         return '<div class="charge-row"'+(removable?' data-custom-charge="true"':'')+'><span class="charge-index">'+String(n+1).padStart(2,'0')+'</span><div class="q-charge-name">'+esc(cleanName)+planButtons+'</div><div class="amount-wrap"><span>₹</span><input class="amount" type="text" inputmode="decimal" value="'+Number(x.amount||0).toFixed(2)+'" data-charge="'+escAttr(insurance?'Insurance':itemName)+'"'+(selectedPlan?' data-insurance-plan="'+selectedPlan+'"':'')+'></div>'+(removable?'<button class="icon-btn remove-charge" aria-label="Remove charge">×</button>':'')+'</div>';
+       }).join('');
+const discountDefs=[
         {name:'LESS RETAIL OFFER',match:/retail/i},
         {name:'LESS EXCHANGE OFFER',match:/exchange/i}
       ];
