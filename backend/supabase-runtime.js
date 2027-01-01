@@ -1219,7 +1219,7 @@ const discountDefs=[
       const wb=XLSX.read(await file.arrayBuffer(),{type:'array',cellDates:true});
       const sn=wb.SheetNames.find(n=>String(n).trim().toUpperCase()==='STOCK');
       if(!sn)throw new Error('STOCK worksheet not found. No data changed.');
-      const raw=XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:'',raw:true});
+      const raw=XLSX.utils.sheet_to_json(wb.Sheets[sn],{defval:'',raw:true,blankrows:false});
       if(!raw.length)throw new Error('STOCK worksheet is empty.');
       // Ignore non-vehicle footer/formula rows (for example totals or finance notes).
       // Keep rows with a model or a plausible alphanumeric chassis so genuinely incomplete
@@ -1228,9 +1228,13 @@ const discountDefs=[
       const vehicleRaw=raw.map((r,i)=>({r,i})).filter(({r})=>{
         const keys=Object.keys(r||{});
         const find=(...names)=>{for(const n of names){const k=keys.find(x=>String(x).trim().toLowerCase().replace(/[^a-z0-9]/g,'')===String(n).trim().toLowerCase().replace(/[^a-z0-9]/g,''));if(k!==undefined)return r[k];}return '';};
-        const model=String(find('MODEL','MODEL NAME','VEHICLE MODEL')??'').trim();
-        const chassis=String(find('CHASSIS NUMBER','CHASSISNUMBER','CHASSIS','CHASSIS NO','CHASIS NUMBER','CHASIS NO')??'').trim();
-        return !!model||isVehicleChassis(chassis);
+        const model=String(find('MODEL','MODEL NAME','VEHICLE MODEL')??'').replace(/\u00a0/g,' ').trim();
+        const chassis=String(find('CHASSIS NUMBER','CHASSISNUMBER','CHASSIS','CHASSIS NO','CHASIS NUMBER','CHASIS NO')??'').replace(/\u00a0/g,' ').trim();
+        // Ignore blank rows, phone/contact notes, finance formulas and all other
+        // non-vehicle content. A row is a vehicle candidate only when it has a
+        // model or a plausible chassis number. Candidate rows still undergo the
+        // normal required-field validation below.
+        return model!==''||isVehicleChassis(chassis);
       });
       const nk=k=>String(k??'').trim().toLowerCase().replace(/[^a-z0-9]/g,'');
       const get=(r,...names)=>{const keys=Object.keys(r||{});for(const n of names){const k=keys.find(x=>nk(x)===nk(n));if(k!==undefined)return r[k];}return '';};
